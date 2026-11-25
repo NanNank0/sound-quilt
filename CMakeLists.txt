@@ -14,4 +14,8 @@ if(BUILD_TESTING)
             "-DCASE_DIR=${CMAKE_CURRENT_BINARY_DIR}/wav-cli-tests"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_wav_cli.cmake"
     )
+
+    add_executable(soundquilt_time_offset_test tests/time_offset_test.cpp)
+    target_link_libraries(soundquilt_time_offset_test PRIVATE soundquilt_core)
+    add_test(NAME soundquilt_time_offset COMMAND soundquilt_time_offset_test)
 endif()
