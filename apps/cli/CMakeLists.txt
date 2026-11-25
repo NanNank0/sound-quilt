@@ -3,3 +3,7 @@ add_executable(soundquilt
 )
 
 target_link_libraries(soundquilt PRIVATE soundquilt_core)
+
+if(MINGW)
+    target_link_options(soundquilt PRIVATE -municode)
+endif()
