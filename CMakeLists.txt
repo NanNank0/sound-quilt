@@ -18,4 +18,8 @@ if(BUILD_TESTING)
     add_executable(soundquilt_time_offset_test tests/time_offset_test.cpp)
     target_link_libraries(soundquilt_time_offset_test PRIVATE soundquilt_core)
     add_test(NAME soundquilt_time_offset COMMAND soundquilt_time_offset_test)
+
+    add_executable(soundquilt_audio_quality_test tests/audio_quality_test.cpp)
+    target_link_libraries(soundquilt_audio_quality_test PRIVATE soundquilt_core)
+    add_test(NAME soundquilt_audio_quality COMMAND soundquilt_audio_quality_test)
 endif()

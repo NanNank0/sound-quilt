@@ -1,4 +1,5 @@
 #include "soundquilt/version.hpp"
+#include "soundquilt/audio/audio_quality.hpp"
 #include "soundquilt/audio/time_offset.hpp"
 #include "soundquilt/audio/wav_reader.hpp"
 
@@ -6,6 +7,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -24,6 +26,21 @@
 */
 
 namespace {
+    template <typename Char>
+    std::optional<double> parseSeconds(const Char* input) {
+        const std::basic_string text(input);
+        std::size_t parsedLength = 0;
+        try {
+            const auto value = std::stod(text, &parsedLength);
+            if (parsedLength == text.size() && std::isfinite(value)) {
+                return value;
+            }
+        } catch (const std::logic_error&) {
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
     int showWaveInfo(const std::filesystem::path& path) {
         const auto audio = soundquilt::readWavePcm16(path);
         if (!audio) {
@@ -67,6 +84,61 @@ namespace {
             << "Overlap: " << offset->overlapSeconds << " s\n";
         return 0;
     }
+
+    int analyzeWaveFile(const std::filesystem::path& path, double segmentSeconds) {
+        const auto audio = soundquilt::readWavePcm16(path);
+        if (!audio) {
+            std::cerr << "Error: Could not read the file as a complete 16-bit PCM WAV.\n";
+            return 1;
+        }
+
+        const auto quality = soundquilt::analyzeAudioQuality(*audio, segmentSeconds);
+        if (!quality) {
+            std::cerr << "Error: Could not analyze the audio quality.\n";
+            return 1;
+        }
+
+        // 每段占一行，起止时间从帧数换成秒，频谱数据太少时显示 n/a
+        std::cout << "start_s\tend_s\trms_dbfs\tpeak_dbfs\tfull_scale_ratio\tspeech_band_ratio\t"
+            << "spectral_flatness\tspeech_ratio\tnoise_ratio\tnoise_dbfs\tscore\tflags\n"
+            << std::fixed << std::setprecision(6);
+        for (const auto& segment : *quality) {
+            const double start = static_cast<double>(segment.startFrame) / audio->sampleRate;
+            const double end = static_cast<double>(segment.startFrame + segment.frameCount) / audio->sampleRate;
+            std::cout << start << '\t' << end << '\t' << segment.rmsDbfs << '\t'
+                << segment.peakDbfs << '\t' << segment.fullScaleRatio << '\t';
+            if (segment.spectrum) {
+                const auto& spectrum = *segment.spectrum;
+                std::cout << spectrum.speechBandRatio << '\t' << spectrum.flatness << '\t'
+                    << spectrum.speechActivityRatio << '\t' << spectrum.noiseRatio << '\t';
+                if (spectrum.noiseDbfs) {
+                    std::cout << *spectrum.noiseDbfs;
+                } else {
+                    std::cout << "n/a";
+                }
+            } else {
+                std::cout << "n/a\tn/a\tn/a\tn/a\tn/a";
+            }
+
+            std::string flags;
+            if (segment.quiet) {
+                flags += "quiet,";
+            }
+            if (segment.clipping) {
+                flags += "clipping,";
+            }
+            if (segment.noisy) {
+                flags += "noise,";
+            }
+            if (flags.empty()) {
+                flags = "none";
+            } else {
+                flags.pop_back();
+            }
+            std::cout << '\t' << segment.score << '\t' << flags << '\n';
+        }
+        return 0;
+    }
 }
 
 #ifdef _WIN32   // Windows 特供版
@@ -74,31 +146,33 @@ int wmain(int argc, wchar_t* argv[]) {
 #else
 int main(int argc, char* argv[]) {
 #endif
-    if (argc == 2) {
+    if (argc == 2 && std::filesystem::path(argv[1]) != "analyze") {
         return showWaveInfo(std::filesystem::path(argv[1]));
+    }
+
+    if ((argc == 3 || argc == 4) && std::filesystem::path(argv[1]) == "analyze") {
+        const auto segmentSeconds = argc == 4 ? parseSeconds(argv[3])
+            : std::optional<double>{soundquilt::defaultQualitySegmentSeconds};
+        if (!segmentSeconds || *segmentSeconds <= 0.0) {
+            std::cerr << "Error: segment-seconds must be a finite, positive number.\n";
+            return 2;
+        }
+        return analyzeWaveFile(std::filesystem::path(argv[2]), *segmentSeconds);
     }
 
     if ((argc != 4 && argc != 5) || std::filesystem::path(argv[1]) != "align") {
         std::cerr << "Usage: soundquilt <wav-file>\n"
-            << "       soundquilt align <first.wav> <second.wav> [max-offset-seconds]\n";
+            << "       soundquilt align <first.wav> <second.wav> [max-offset-seconds]\n"
+            << "       soundquilt analyze <wav-file> [segment-seconds]\n";
         return 2;
     }
 
-    double maxOffsetSeconds = soundquilt::defaultMaxTimeOffsetSeconds;
-    if (argc == 5) {
-        const std::basic_string seconds(argv[4]);
-        std::size_t parsedLength = 0;
-        try {
-            maxOffsetSeconds = std::stod(seconds, &parsedLength);
-        } catch (const std::logic_error&) {
-            parsedLength = 0;
-        }
-        if (parsedLength == 0 || parsedLength != seconds.size() ||
-            !std::isfinite(maxOffsetSeconds) || maxOffsetSeconds < 0.0) {
-            std::cerr << "Error: max-offset-seconds must be a finite, non-negative number.\n";
-            return 2;
-        }
+    const auto maxOffsetSeconds = argc == 5 ? parseSeconds(argv[4])
+        : std::optional<double>{soundquilt::defaultMaxTimeOffsetSeconds};
+    if (!maxOffsetSeconds || *maxOffsetSeconds < 0.0) {
+        std::cerr << "Error: max-offset-seconds must be a finite, non-negative number.\n";
+        return 2;
     }
 
-    return alignWaveFiles(std::filesystem::path(argv[2]), std::filesystem::path(argv[3]), maxOffsetSeconds);
+    return alignWaveFiles(std::filesystem::path(argv[2]), std::filesystem::path(argv[3]), *maxOffsetSeconds);
 }

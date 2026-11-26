@@ -28,3 +28,8 @@ check_cli(2 "^$" "Usage: soundquilt <wav-file>")
 check_cli(2 "^$" "Usage: soundquilt <wav-file>" "${valid_file}" "${valid_file}")
 check_cli(1 "^$" "Could not read the file" "${CASE_DIR}/missing.wav")
 check_cli(1 "^$" "Could not read the file" "${invalid_file}")
+
+check_cli(0 "start_s\tend_s.*score\tflags[\r\n]+0[.]000000\t0[.]001000" "^$" analyze "${valid_file}")
+check_cli(2 "^$" "soundquilt analyze" analyze)
+check_cli(2 "^$" "segment-seconds" analyze "${valid_file}" "0")
+check_cli(1 "^$" "Could not read the file" analyze "${invalid_file}")

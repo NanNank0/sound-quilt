@@ -34,9 +34,9 @@ namespace {
 	soundquilt::AudioBuffer interpolate(const soundquilt::AudioBuffer& base, std::uint32_t factor, bool stereo) {
 		const std::uint16_t channels = stereo ? 2 : 1;
 		soundquilt::AudioBuffer audio{base.sampleRate * factor, channels, {}};
-		for (std::size_t i = 0; i < base.samples.size(); ++i) {
+		for (std::size_t i = 0; i < base.samples.size(); i++) {
 			const auto next = std::min(i + 1, base.samples.size() - 1);
-			for (std::uint32_t j = 0; j < factor; ++j) {
+			for (std::uint32_t j = 0; j < factor; j++) {
 				const auto value = std::lerp(base.samples[i], base.samples[next], static_cast<float>(j) / factor);
 				audio.samples.push_back(value);
 				if (stereo) {
@@ -90,7 +90,7 @@ int main() {
 	check(!soundquilt::estimateTimeOffset(first, noise(0x59d43a62u, 12000)), "unrelated signals");
 	auto periodic = silence;
 	const auto period = noise(0x283d8691u, 200);
-	for (std::size_t i = 0; i < periodic.samples.size(); ++i) {
+	for (std::size_t i = 0; i < periodic.samples.size(); i++) {
 		periodic.samples[i] = period.samples[i % period.samples.size()];
 	}
 	check(!soundquilt::estimateTimeOffset(periodic, periodic), "ambiguous repeating audio");

@@ -1,11 +1,11 @@
 #include "soundquilt/audio/time_offset.hpp"
 
+#include "fft.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <complex>
 #include <cstddef>
-#include <numbers>
 #include <vector>
 
 /*
@@ -83,7 +83,7 @@ namespace soundquilt {
 				const auto end = sampleIndex + sampleCount;
 
 				double sum = 0.0;
-				for (; sampleIndex < end; ++sampleIndex) {
+				for (; sampleIndex < end; sampleIndex++) {
 					sum += audio.samples[sampleIndex];
 				}
 				if (!std::isfinite(sum)) {
@@ -97,7 +97,7 @@ namespace soundquilt {
 		// prefix[i] 记的是前 i 个采样点的和与平方和。求一段区间时，用结束位置的值减去开始位置的值。
 		std::vector<Moments> prefixMoments(const std::vector<float>& track) {
 			std::vector<Moments> result(track.size() + 1);
-			for (std::size_t i = 0; i < track.size(); ++i) {
+			for (std::size_t i = 0; i < track.size(); i++) {
 				const double sample = track[i];
 				result[i + 1] = {result[i].sum + sample, result[i].squares + sample * sample};
 			}
@@ -126,47 +126,8 @@ namespace soundquilt {
 			return std::isfinite(score) ? std::clamp(score, -1.0, 1.0) : -1.0;
 		}
 
-		using Complex = std::complex<double>;
-
-		void fft(std::vector<Complex>& values, bool inverse) {
-			const auto size = values.size();
-			// 先把下标按二进制位反转，后面逐层合并相邻的小变换
-			for (std::size_t i = 1, reversed = 0; i < size; ++i) {
-				std::size_t bit = size >> 1;
-				while (reversed & bit) {
-					reversed ^= bit;
-					bit >>= 1;
-				}
-				reversed ^= bit;
-				if (i < reversed) {
-					std::swap(values[i], values[reversed]);
-				}
-			}
-
-			// 每次把前一层的两个小结果合起来，块长依次是 2、4、8，直到合成整段
-			for (std::size_t length = 2; length <= size; length *= 2) {
-				const auto half = length / 2;
-				const auto angle = (inverse ? 2.0 : -2.0) * std::numbers::pi / static_cast<double>(length);
-				const Complex rotation(std::cos(angle), std::sin(angle));
-				for (std::size_t start = 0; start < size; start += length) {
-					Complex factor(1.0, 0.0);
-					for (std::size_t i = 0; i < half; ++i) {
-						const auto even = values[start + i];
-						const auto odd = values[start + i + half] * factor;
-						values[start + i] = even + odd;
-						values[start + i + half] = even - odd;
-						// 下一个位置的复数系数再转同样的角度
-						factor *= rotation;
-					}
-				}
-			}
-			// 做逆变换时除以总点数，把结果缩放回原来的量级
-			if (inverse) {
-				for (auto& value : values) {
-					value /= static_cast<double>(size);
-				}
-			}
-		}
+		using detail::Complex;
+		using detail::fft;
 
 		std::vector<Complex> crossProducts(const std::vector<float>& first, const std::vector<float>& second) {
 			const auto requiredSize = first.size() + second.size() - 1;
@@ -184,7 +145,7 @@ namespace soundquilt {
 			// 两段先转到频域，对应位置相乘，再转回去，就能一次得到所有偏移的乘积和
 			fft(left, false);
 			fft(right, false);
-			for (std::size_t i = 0; i < fftSize; ++i) {
+			for (std::size_t i = 0; i < fftSize; i++) {
 				left[i] *= right[i];
 			}
 			fft(left, true);
@@ -213,7 +174,7 @@ namespace soundquilt {
 			scores.reserve(static_cast<std::size_t>(latest - earliest + 1));
 			std::int64_t bestOffset = 0;
 			double bestScore = -1.0;
-			for (auto offset = earliest; offset <= latest; ++offset) {
+			for (auto offset = earliest; offset <= latest; offset++) {
 				const auto overlap = overlapAt(first.size(), second.size(), offset);
 				const auto score = normalizedCorrelation(
 					rangeMoments(firstPrefix, overlap.firstStart, overlap.count),
@@ -232,7 +193,7 @@ namespace soundquilt {
 			}
 			// 同一个峰附近允许有相邻高分，离开峰还有同样高的分数，说明偏移有歧义
 			const auto peakNeighborhood = std::max<std::int64_t>(2, rate / 100);
-			for (auto offset = earliest; offset <= latest; ++offset) {
+			for (auto offset = earliest; offset <= latest; offset++) {
 				if (std::abs(offset - bestOffset) > peakNeighborhood &&
 					scores[static_cast<std::size_t>(offset - earliest)] >= bestScore - 0.02) {
 					return std::nullopt;
@@ -245,7 +206,7 @@ namespace soundquilt {
 			// AudioBuffer 的声道是交错存的，乘声道数才能找到这一帧的第一个采样值
 			const auto start = frame * audio.channels;
 			double sum = 0.0;
-			for (std::uint16_t channel = 0; channel < audio.channels; ++channel) {
+			for (std::uint16_t channel = 0; channel < audio.channels; channel++) {
 				sum += audio.samples[start + channel];
 			}
 			return sum / audio.channels;
@@ -322,7 +283,7 @@ namespace soundquilt {
 
 		// 从粗查峰附近逐个试偏移，记下得分最高的帧数及其对应的重叠时长
 		TimeOffset best{0, rate, -1.0, 0.0};
-		for (auto offset = earliest; offset <= latest; ++offset) {
+		for (auto offset = earliest; offset <= latest; offset++) {
 			const auto overlap = overlapAt(firstCount, secondCount, offset);
 			const auto score = fineScore(first, second, overlap, rate);
 			if (score > best.correlation) {
