@@ -1,17 +1,50 @@
-# Sound_Quilt
+# SoundQuilt
 
-Stitch scattered phone recordings into one complete take — align, detect dropouts, patch from other takes 
+Stitch scattered phone recordings into one complete take.
 
-把几份各有问题的现场录音，拼成一份尽可能完整、清楚的录音
+把几份现场录音对齐，分段挑选更清楚的录音，拼成一份 WAV。遇到没有录音覆盖的区间，成品会留出相应长度的静音。Qt 桌面版和命令行版共用一套 C++ 音频处理代码
 
-[桌面版使用和打包指南](docs/desktop.md)
+## 快速上手
 
-## 项目结构说明
+### 桌面版
 
-`apps` 放程序入口，包括处理参数和显示结果的命令行版，以及提供波形预览和导出的 Qt 桌面版
+在 [GitHub Releases](https://github.com/NanNank0/sound-quilt/releases) 打开所需版本，在 **Assets** 里下载 Windows x64 的 `SoundQuilt-<版本>-win64.zip`。解压整个 ZIP 后运行 `bin/soundquilt_desktop.exe`
 
-include 是给其他代码用的头文件，基本上就是告诉你有什么能调用的接口，要补充代码的结构就是include 里面放一个 hpp， 然后在 src 里面放一个 cpp 就行了
+1. 导入 WAV、MP3 或 M4A 录音
+2. 录音有共同片段时用「自动对齐」。已知起点时可以手动填写时间，想按列表顺序首尾相接就选「按顺序接续」
+3. 所有轨道定位后，点「生成拼接」，试听后导出 WAV 成品或 TSV 时间表
 
-src 是核心逻辑的实现，主要的代码就在这里面
+从源码构建 Qt 版、打包或处理启动问题，可以看[桌面版详细指南](docs/desktop.md)
 
-`tests` 放验证代码的自动化测试，真实录音放在本地的 `tests/true_test`，不要提交到 GitHub
+### 命令行
+
+命令行版支持查看 WAV 信息、对齐两份录音（`align`）、分析分段质量（`analyze`）和自动拼接（`stitch`），输入为 16 位 PCM WAV。用 Visual Studio 2022 开发者终端在仓库根目录运行下面这组命令，就能构建并试读仓库自带的测试音频
+
+```powershell
+cmake -S . -B out/cli -G "Visual Studio 17 2022" -A x64
+cmake --build out/cli --config Release
+.\out\cli\apps\cli\Release\soundquilt.exe .\tests\fixtures\pcm16.wav
+ctest --test-dir out/cli -C Release --output-on-failure
+```
+
+## 项目结构
+
+| 路径 | 放什么 |
+| --- | --- |
+| `apps/cli/` | 命令行入口，读取参数、调用核心功能并打印结果 |
+| `apps/desktop/` | Qt 桌面入口、主窗口、录音导入和波形预览 |
+| `include/soundquilt/` | 项目的公共头文件，定义其他代码可以调用的函数和数据结构 |
+| `src/` | 核心实现，`src/audio/` 里是 WAV 读写、对齐、质量分析和拼接 |
+| `tests/` | 自动化测试和测试用小样本，个人录音放本地 `tests/true_test/` |
+| `docs/` | 详细文档，目前是桌面版的使用、构建和打包指南 |
+| `packaging/licenses/` | 随安装包分发的 Qt 和 FFmpeg 许可文件 |
+| `.github/workflows/` | GitHub Actions 构建、测试和打包流程 |
+| `CMakeLists.txt` | 从仓库根目录构建时的入口 |
+
+例如，想看拼接功能接收什么参数、返回什么结果，就看 `include/soundquilt/audio/audio_stitch.hpp`。想看具体怎么挑选片段和做交叉淡化，就看 `src/audio/audio_stitch.cpp`
+
+## 如果觉得不赖的话，给本项目点个 ⭐ 叭 =￣ω￣=
+
+## 许可证
+
+SoundQuilt 使用 [MIT 许可证](LICENSE)。随桌面版分发的第三方库许可见[桌面版详细指南](docs/desktop.md#第三方库)
