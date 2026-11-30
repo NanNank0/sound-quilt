@@ -1,7 +1,8 @@
-#pragma once
+ï»¿#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -9,16 +10,18 @@ namespace soundquilt {
 	inline constexpr double defaultMaxTimeOffsetSeconds = 10.0;
 
 	struct TimeOffset {
-		std::int64_t frames;		// µÚ¶ş¶ÎÀïÍ¬Ò»ÉùÒô³öÏÖµÃ¸üÍíÊ±£¬Æ«ÒÆÎªÕı
-		std::uint32_t sampleRate;	// frames ËùÓÃµÄÊ±¼äÍø¸ñ£¬×î¸ß 48000 Hz
-		double correlation;		// ÖØµşÇøÓòµÄ¹éÒ»»¯»¥Ïà¹Ø£¬Ô½½Ó½ü 1 Ô½ÏàËÆ
-		double overlapSeconds;		// Õâ¸öÆ«ÒÆÏÂ£¬Á½¶ÎÂ¼ÒôÖØºÏÁË¶à¾Ã
+		std::int64_t frames;		// ç¬¬äºŒæ®µé‡ŒåŒä¸€å£°éŸ³å‡ºç°å¾—æ›´æ™šæ—¶ï¼Œåç§»ä¸ºæ­£
+		std::uint32_t sampleRate;	// frames æ‰€ç”¨çš„æ—¶é—´ç½‘æ ¼ï¼Œæœ€é«˜ 48000 Hz
+		double correlation;		// é‡å åŒºåŸŸçš„å½’ä¸€åŒ–äº’ç›¸å…³ï¼Œè¶Šæ¥è¿‘ 1 è¶Šç›¸ä¼¼
+		double overlapSeconds;		// è¿™ä¸ªåç§»ä¸‹ï¼Œä¸¤æ®µå½•éŸ³é‡åˆäº†å¤šä¹…
+
+		std::size_t supportingWindows = 0; // æ•´æ®µç»†æŸ¥æœªé€šè¿‡æ—¶ï¼Œç”±å¤šå°‘ä¸ªçŸ­çª—å…±åŒç¡®è®¤
 
 		double seconds() const noexcept;
 	};
 
-	// ±È½ÏµÚÒ»¶ÎµÄµÚ i Ö¡ºÍµÚ¶ş¶ÎµÄµÚ i + frames Ö¡
-	// Á½±ßÖÁÉÙÒªÓĞ 0.25 ÃëµÄÖØµş£¬ÕÒ²»µ½¿É¿¿µÄµ¥Ò»Æ«ÒÆÊ±·µ»Ø nullopt
+	// æ¯”è¾ƒç¬¬ä¸€æ®µçš„ç¬¬ i å¸§å’Œç¬¬äºŒæ®µçš„ç¬¬ i + frames å¸§
+	// ä¸¤è¾¹è‡³å°‘è¦æœ‰ 0.25 ç§’çš„é‡å ï¼Œæ‰¾ä¸åˆ°å¯é çš„å•ä¸€åç§»æ—¶è¿”å› nullopt
 	std::optional<TimeOffset> estimateTimeOffset(
 		const AudioBuffer& first, const AudioBuffer& second, double maxOffsetSeconds = defaultMaxTimeOffsetSeconds);
 }

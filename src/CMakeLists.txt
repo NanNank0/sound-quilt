@@ -4,6 +4,8 @@ add_library(soundquilt_core STATIC
 	audio/wav_reader.cpp
 	audio/time_offset.cpp
 	audio/audio_quality.cpp
+	audio/audio_stitch.cpp
+	audio/wav_writer.cpp
 )
 
 target_include_directories(soundquilt_core PUBLIC

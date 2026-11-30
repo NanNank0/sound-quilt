@@ -1,0 +1,43 @@
+name: Windows build and package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B out/cli -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build out/cli --config Release
+      - run: ctest --test-dir out/cli -C Release --output-on-failure
+
+  desktop:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.11.1'
+          arch: win64_msvc2022_64
+          modules: qtmultimedia
+      - run: cmake -S . -B out/desktop -G "Visual Studio 17 2022" -A x64 -DSOUNDQUILT_BUILD_GUI=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+      - run: cmake --build out/desktop --config Release
+      - run: ctest --test-dir out/desktop -C Release --output-on-failure
+      - run: cpack --config out/desktop/CPackConfig.cmake -C Release -B out/packages
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SoundQuilt-Windows-x64
+          path: out/packages/SoundQuilt-*.zip
+          if-no-files-found: error
+          compression-level: 0

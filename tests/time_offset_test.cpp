@@ -79,6 +79,20 @@ int main() {
 	expectOffset(first, first, 0, 8000, "zero search range", 0.0);
 	check(!soundquilt::estimateTimeOffset(first, second, 0.02), "true delay outside search range");
 
+
+	const auto intermittent = noise(0x7d346f91u, 24000);
+	auto masked = delayed(noise(0x54afdc97u, 24000), 800);
+	std::copy_n(intermittent.samples.begin(), 4500, masked.samples.begin() + 800);
+	std::copy_n(intermittent.samples.begin() + 14500, 5000, masked.samples.begin() + 15300);
+	const auto shortWindowMatch = soundquilt::estimateTimeOffset(intermittent, masked);
+	check(shortWindowMatch && shortWindowMatch->frames == 800 && shortWindowMatch->correlation < 0.5 &&
+		shortWindowMatch->supportingWindows >= 2, "consistent separated windows confirm a weak global match");
+
+	auto singleWindow = delayed(noise(0x46aaa46fu, 12000), 800);
+	std::copy_n(intermittent.samples.begin(), 4000, singleWindow.samples.begin() + 800);
+	check(!soundquilt::estimateTimeOffset(crop(intermittent, 0, 12000), singleWindow),
+		"a single short window cannot confirm a weak global match");
+
 	const auto master = noise(0x414514a5u, 20000);
 	expectOffset(crop(master, 4100, 9000), crop(master, 700, 8500), 3400, 8000, "partial overlap");
 	const auto lowRate = noise(0x71577de3u, 1500, 1000);

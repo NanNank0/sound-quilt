@@ -242,9 +242,106 @@ namespace soundquilt {
 				secondMoments.sum += b;
 				secondMoments.squares += b * b;
 				dot += a * b;
-				++count;
+				count++;
 			}
 			return normalizedCorrelation(firstMoments, secondMoments, dot, count);
+		}
+
+		std::optional<TimeOffset> confirmWindowOffset(const AudioBuffer& first, const AudioBuffer& second,
+			std::uint32_t rate, std::int64_t center, double maxSeconds) {
+			const auto firstCount = frameCountAtRate(first, rate);
+			const auto secondCount = frameCountAtRate(second, rate);
+			const auto windowSize = std::max<std::size_t>(16, rate / 2);
+			if (firstCount < 2 * windowSize || secondCount < 2 * windowSize) {
+				return std::nullopt;
+			}
+
+			// 在粗查结果前后五毫秒细查，所有短窗沿用同一组候选偏移
+			const auto radius = std::max<std::int64_t>(2, rate / 200);
+			const auto earliest = std::max(center - radius, -offsetLimit(maxSeconds, rate, firstCount - windowSize));
+			const auto latest = std::min(center + radius, offsetLimit(maxSeconds, rate, secondCount - windowSize));
+			if (earliest > latest) {
+				return std::nullopt;
+			}
+			const auto firstStart = std::max<std::int64_t>(0, -earliest);
+			const auto firstEnd = std::min(static_cast<std::int64_t>(firstCount),
+				static_cast<std::int64_t>(secondCount) - latest);
+			if (firstEnd - firstStart < static_cast<std::int64_t>(2 * windowSize)) {
+				return std::nullopt;
+			}
+			const auto length = static_cast<std::size_t>(firstEnd - firstStart);
+			const auto windows = std::min<std::size_t>(8, length / windowSize);
+			const auto span = static_cast<std::size_t>(latest - earliest);
+			std::vector<float> left(windowSize);
+			std::vector<float> right(windowSize + span);
+			std::vector<std::int64_t> matches;
+
+			// 至多取八个互不重叠的半秒窗，每个有声窗只保留一个最强偏移
+			for (std::size_t window = 0; window < windows; window++) {
+				const auto start = firstStart +
+					static_cast<std::int64_t>((length - windowSize) * window / (windows - 1));
+				for (std::size_t sample = 0; sample < left.size(); sample++) {
+					left[sample] = static_cast<float>(sampleAt(first, static_cast<std::size_t>(start) + sample, rate));
+				}
+				for (std::size_t sample = 0; sample < right.size(); sample++) {
+					right[sample] = static_cast<float>(sampleAt(second,
+						static_cast<std::size_t>(start + earliest) + sample, rate));
+				}
+
+				const auto firstPrefix = prefixMoments(left);
+				const auto firstMoments = firstPrefix.back();
+				const auto activePower = 0.00001 * static_cast<double>(windowSize);
+				if (firstMoments.squares - firstMoments.sum * firstMoments.sum / windowSize < activePower) {
+					continue;
+				}
+				const auto secondPrefix = prefixMoments(right);
+				const auto products = crossProducts(left, right);
+				double bestScore = minimumCorrelation;
+				std::optional<std::size_t> best;
+				for (std::size_t step = 0; step <= span; step++) {
+					const auto secondMoments = rangeMoments(secondPrefix, step, windowSize);
+					if (secondMoments.squares - secondMoments.sum * secondMoments.sum / windowSize < activePower) {
+						continue;
+					}
+					const auto score = normalizedCorrelation(firstMoments, secondMoments,
+						products[windowSize - 1 + step].real(), windowSize);
+					if (score >= bestScore) {
+						bestScore = score;
+						best = step;
+					}
+				}
+				if (best) {
+					matches.push_back(earliest + static_cast<std::int64_t>(*best));
+				}
+			}
+
+			// 两个窗以上要把偏移定位在半毫秒以内，票数相同的两个独立峰仍按无法确认处理
+			std::ranges::sort(matches);
+			const auto agreement = std::max<std::int64_t>(2, rate / 2000);
+			std::size_t bestStart = 0;
+			std::size_t bestCount = 0;
+			bool ambiguous = false;
+			for (std::size_t start = 0; start < matches.size(); start++) {
+				auto end = start;
+				while (end < matches.size() && matches[end] - matches[start] <= agreement) {
+					end++;
+				}
+				const auto count = end - start;
+				if (count > bestCount) {
+					bestStart = start;
+					bestCount = count;
+					ambiguous = false;
+				} else if (count == bestCount && start >= bestStart + bestCount) {
+					ambiguous = true;
+				}
+			}
+			if (bestCount < 2 || ambiguous) {
+				return std::nullopt;
+			}
+			const auto offset = matches[bestStart + bestCount / 2];
+			const auto overlap = overlapAt(firstCount, secondCount, offset);
+			return TimeOffset{offset, rate, fineScore(first, second, overlap, rate),
+				static_cast<double>(overlap.count) / rate, bestCount};
 		}
 	}
 
@@ -291,7 +388,7 @@ namespace soundquilt {
 			}
 		}
 		if (best.correlation < minimumCorrelation) {
-			return std::nullopt;
+			return confirmWindowOffset(first, second, rate, center, maxOffsetSeconds);
 		}
 		return best;
 	}

@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -8,7 +8,7 @@ namespace soundquilt {
 	struct AudioBuffer {
 		std::uint32_t sampleRate = 0;
 		std::uint16_t channels = 0;
-		std::vector<float> samples;					// ½µÔë¡¢»¥Ïà¹Ø¡¢»ìÒô¡¢FFTÊ¹ÓÃ¸¡µãÊı·½±ãÒ»µã
+		std::vector<float> samples;					// é™å™ªã€äº’ç›¸å…³ã€æ··éŸ³ã€FFTä½¿ç”¨æµ®ç‚¹æ•°æ–¹ä¾¿ä¸€ç‚¹
 
 		std::size_t frameCount() const noexcept;
 		double durationSeconds() const noexcept;

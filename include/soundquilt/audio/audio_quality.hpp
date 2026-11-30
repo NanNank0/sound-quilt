@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 
@@ -10,27 +10,27 @@ namespace soundquilt {
 	inline constexpr double defaultQualitySegmentSeconds = 1.0;
 
 	struct SegmentSpectrum {
-		double speechBandRatio;			// ÓïÒôÆµ¶ÎÄÜÁ¿Õ¼Õû¸öÆµÆ×µÄ±ÈÀı
-		double flatness;				// ÆµÆ×ÓĞ¶àÆ½£¬Ô½½Ó½ü 1 Ô½Ïñ¾ùÔÈµÄ¿í´øÔëÉù
-		double speechActivityRatio;		// ·ûºÏÓïÒôÆµÆ×ÌØÕ÷µÄ¶Ì´°Õ¼ÁËÕâ¶Î¶àÉÙÊ±¼ä
-		double noiseRatio;				// ·ûºÏ¿í´øÔëÉùÌØÕ÷µÄ¶Ì´°Õ¼ÁËÕâ¶Î¶àÉÙÊ±¼ä
-		std::optional<double> noiseDbfs;	// Ö»ÔÚÓĞÔëÉùºòÑ¡¶Ì´°Ê±¹ÀËãÆäÆ½¾ùµçÆ½
+		double speechBandRatio;			// è¯­éŸ³é¢‘æ®µèƒ½é‡å æ•´ä¸ªé¢‘è°±çš„æ¯”ä¾‹
+		double flatness;				// é¢‘è°±æœ‰å¤šå¹³ï¼Œè¶Šæ¥è¿‘ 1 è¶Šåƒå‡åŒ€çš„å®½å¸¦å™ªå£°
+		double speechActivityRatio;		// ç¬¦åˆè¯­éŸ³é¢‘è°±ç‰¹å¾çš„çŸ­çª—å äº†è¿™æ®µå¤šå°‘æ—¶é—´
+		double noiseRatio;				// ç¬¦åˆå®½å¸¦å™ªå£°ç‰¹å¾çš„çŸ­çª—å äº†è¿™æ®µå¤šå°‘æ—¶é—´
+		std::optional<double> noiseDbfs;	// åªåœ¨æœ‰å™ªå£°å€™é€‰çŸ­çª—æ—¶ä¼°ç®—å…¶å¹³å‡ç”µå¹³
 	};
 
 	struct SegmentQuality {
-		std::size_t startFrame;					// ´ÓÔ­Ê¼Â¼ÒôµÄÄÄÒ»Ö¡¿ªÊ¼
-		std::size_t frameCount;					// Î²¶Î°´Êµ¼ÊÊ£ÓàÖ¡Êı¼ÇÂ¼
-		double rmsDbfs;							// Õû¶ÎµÄÓĞĞ§µçÆ½£¬È«ÁãÊ±ÊÇ¸ºÎŞÇî
-		double peakDbfs;						// ËùÓĞÉùµÀÖĞ¾ø¶ÔÖµ×î´óµÄ²ÉÑùµã
-		double fullScaleRatio;					// µ½´ïÊı×ÖÂú·ùµÄÑù±¾Õ¼±È£¬ÓÃÀ´ÌáÊ¾Ï÷²¨·çÏÕ
-		std::optional<SegmentSpectrum> spectrum;	// Ì«¶Ì»òÃ»ÓĞ¿É·ÖÎöµÄÆµÆ×Ê±Áô¿Õ
-		double score;							// 0 µ½ 100£¬°´µçÆ½¡¢Âú·ùºÍÔëÉù¹À¼Æ¼ÆËã
+		std::size_t startFrame;					// ä»åŸå§‹å½•éŸ³çš„å“ªä¸€å¸§å¼€å§‹
+		std::size_t frameCount;					// å°¾æ®µæŒ‰å®é™…å‰©ä½™å¸§æ•°è®°å½•
+		double rmsDbfs;							// æ•´æ®µçš„æœ‰æ•ˆç”µå¹³ï¼Œå…¨é›¶æ—¶æ˜¯è´Ÿæ— ç©·
+		double peakDbfs;						// æ‰€æœ‰å£°é“ä¸­ç»å¯¹å€¼æœ€å¤§çš„é‡‡æ ·ç‚¹
+		double fullScaleRatio;					// åˆ°è¾¾æ•°å­—æ»¡å¹…çš„æ ·æœ¬å æ¯”ï¼Œç”¨æ¥æç¤ºå‰Šæ³¢é£é™©
+		std::optional<SegmentSpectrum> spectrum;	// å¤ªçŸ­æˆ–æ²¡æœ‰å¯åˆ†æçš„é¢‘è°±æ—¶ç•™ç©º
+		double score;							// 0 åˆ° 100ï¼ŒæŒ‰ç”µå¹³ã€æ»¡å¹…å’Œå™ªå£°ä¼°è®¡è®¡ç®—
 		bool quiet;
 		bool clipping;
 		bool noisy;
 	};
 
-	// °´Ê±¼äÇĞ¶ÎºóÖğ¶Î·ÖÎö£¬¿ÕÂ¼Òô·µ»Ø¿ÕÁĞ±í£¬²ÎÊı»òÑù±¾ÓĞÎÊÌâÊ±·µ»Ø nullopt
+	// æŒ‰æ—¶é—´åˆ‡æ®µåé€æ®µåˆ†æï¼Œç©ºå½•éŸ³è¿”å›ç©ºåˆ—è¡¨ï¼Œå‚æ•°æˆ–æ ·æœ¬æœ‰é—®é¢˜æ—¶è¿”å› nullopt
 	std::optional<std::vector<SegmentQuality>> analyzeAudioQuality(
 		const AudioBuffer& audio, double segmentSeconds = defaultQualitySegmentSeconds);
 }

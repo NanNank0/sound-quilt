@@ -1,7 +1,9 @@
 #include "soundquilt/version.hpp"
 #include "soundquilt/audio/audio_quality.hpp"
+#include "soundquilt/audio/audio_stitch.hpp"
 #include "soundquilt/audio/time_offset.hpp"
 #include "soundquilt/audio/wav_reader.hpp"
+#include "soundquilt/audio/wav_writer.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -10,6 +12,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 /*
 * 这里解释一下，之前学的主要的 main.cpp 大多数都是这样写的：
@@ -82,6 +86,9 @@ namespace {
             << "Offset frames: " << offset->frames << " at " << offset->sampleRate << " Hz\n"
             << "Correlation: " << offset->correlation << '\n'
             << "Overlap: " << offset->overlapSeconds << " s\n";
+        if (offset->supportingWindows > 0) {
+            std::cout << "Supporting windows: " << offset->supportingWindows << '\n';
+        }
         return 0;
     }
 
@@ -139,6 +146,56 @@ namespace {
         }
         return 0;
     }
+
+    int stitchWaveFiles(const std::filesystem::path& output,
+        const std::vector<std::filesystem::path>& files, double maxOffsetSeconds) {
+        std::vector<soundquilt::AudioBuffer> recordings;
+        recordings.reserve(files.size());
+        for (std::size_t index = 0; index < files.size(); index++) {
+            auto audio = soundquilt::readWavePcm16(files[index]);
+            if (!audio || audio->samples.empty()) {
+                std::cerr << "Error: Could not read recording " << index + 1 << " as non-empty 16-bit PCM WAV.\n";
+                return 1;
+            }
+            recordings.push_back(std::move(*audio));
+        }
+
+        // 把传入的第一份录音当作时间参考，有录音对不上就先报错，避免擅自给它安排位置
+        const auto alignment = soundquilt::alignRecordings(recordings, maxOffsetSeconds);
+        std::vector<double> starts;
+        starts.reserve(alignment.size());
+        for (std::size_t index = 0; index < alignment.size(); index++) {
+            if (!alignment[index]) {
+                std::cerr << "Error: Recording " << index + 1 << " could not be aligned with the group.\n";
+                return 1;
+            }
+            starts.push_back(*alignment[index]);
+        }
+
+        const auto result = soundquilt::stitchAligned(recordings, starts);
+        if (!result) {
+            std::cerr << "Error: Could not assemble the aligned recordings as PCM16 WAV.\n";
+            return 1;
+        }
+        if (!soundquilt::writeWavePcm16(output, result->audio)) {
+            std::cerr << "Error: Could not create the output WAV. Use a new file path in a writable folder.\n";
+            return 1;
+        }
+
+        // 输出时间表按成品的时间走，来源编号按命令行里的输入顺序数
+        const double rate = result->audio.sampleRate;
+        std::cout << "start_s\tend_s\tsource\n" << std::fixed << std::setprecision(6);
+        for (const auto& section : result->sections) {
+            std::cout << section.startFrame / rate << '\t' << (section.startFrame + section.frameCount) / rate << '\t';
+            if (section.source) {
+                std::cout << *section.source + 1;
+            } else {
+                std::cout << "missing";
+            }
+            std::cout << '\n';
+        }
+        return 0;
+    }
 }
 
 #ifdef _WIN32   // Windows 特供版
@@ -146,6 +203,30 @@ int wmain(int argc, wchar_t* argv[]) {
 #else
 int main(int argc, char* argv[]) {
 #endif
+    if (argc >= 2 && std::filesystem::path(argv[1]) == "stitch") {
+        double maxOffsetSeconds = soundquilt::defaultMaxTimeOffsetSeconds;
+        // 默认 argv[2] 就是输出路径，带搜索范围时要跳过选项和它的秒数
+        int outputIndex = 2;
+        if (argc >= 3 && std::filesystem::path(argv[2]) == "--max-offset") {
+            const auto seconds = argc >= 4 ? parseSeconds(argv[3]) : std::nullopt;
+            if (!seconds || *seconds < 0.0) {
+                std::cerr << "Error: --max-offset must be a finite, non-negative number.\n";
+                return 2;
+            }
+            maxOffsetSeconds = *seconds;
+            outputIndex = 4;
+        }
+        if (argc < outputIndex + 3) {
+            std::cerr << "Usage: soundquilt stitch [--max-offset seconds] <output.wav> <first.wav> <second.wav> [...]\n";
+            return 2;
+        }
+        std::vector<std::filesystem::path> inputs;
+        for (int index = outputIndex + 1; index < argc; index++) {
+            inputs.emplace_back(argv[index]);
+        }
+        return stitchWaveFiles(std::filesystem::path(argv[outputIndex]), inputs, maxOffsetSeconds);
+    }
+
     if (argc == 2 && std::filesystem::path(argv[1]) != "analyze") {
         return showWaveInfo(std::filesystem::path(argv[1]));
     }
@@ -163,7 +244,8 @@ int main(int argc, char* argv[]) {
     if ((argc != 4 && argc != 5) || std::filesystem::path(argv[1]) != "align") {
         std::cerr << "Usage: soundquilt <wav-file>\n"
             << "       soundquilt align <first.wav> <second.wav> [max-offset-seconds]\n"
-            << "       soundquilt analyze <wav-file> [segment-seconds]\n";
+            << "       soundquilt analyze <wav-file> [segment-seconds]\n"
+            << "       soundquilt stitch [--max-offset seconds] <output.wav> <first.wav> <second.wav> [...]\n";
         return 2;
     }
 

@@ -5,6 +5,19 @@ add_subdirectory(src)
 add_subdirectory(apps/cli)
 
 include(CTest)
+include(GNUInstallDirs)
+
+option(SOUNDQUILT_BUILD_GUI "Build the Qt desktop application" OFF)
+if(SOUNDQUILT_BUILD_GUI)
+    if(CMAKE_VERSION VERSION_LESS 3.22)
+        message(FATAL_ERROR "The desktop target needs CMake 3.22 or later")
+    endif()
+    add_subdirectory(apps/desktop)
+endif()
+
+install(TARGETS soundquilt RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(FILES LICENSE README.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+
 if(BUILD_TESTING)
     add_test(
         NAME soundquilt_wav_cli
@@ -22,4 +35,12 @@ if(BUILD_TESTING)
     add_executable(soundquilt_audio_quality_test tests/audio_quality_test.cpp)
     target_link_libraries(soundquilt_audio_quality_test PRIVATE soundquilt_core)
     add_test(NAME soundquilt_audio_quality COMMAND soundquilt_audio_quality_test)
+
+    add_executable(soundquilt_audio_stitch_test tests/audio_stitch_test.cpp)
+    target_link_libraries(soundquilt_audio_stitch_test PRIVATE soundquilt_core)
+    add_test(NAME soundquilt_audio_stitch COMMAND soundquilt_audio_stitch_test)
 endif()
+
+set(CPACK_PACKAGE_NAME SoundQuilt)
+set(CPACK_GENERATOR ZIP)
+include(CPack)

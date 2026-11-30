@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 
@@ -10,30 +10,30 @@
 
 namespace soundquilt {
 	struct WaveChunk {
-		std::array<char, 4> id;	// ¿éµÄ 4 ×Ö½Ú±ê¼Ç£¬±ÈÈç "fmt " Ä©Î²»¹ÓĞÒ»¸ö¿Õ¸ñ
-		std::uint32_t size;	// ¿éÍ·¼ÇÂ¼µÄÊı¾İ³¤¶È£¬µ¥Î»ÊÇ×Ö½Ú
-		std::uint64_t dataOffset;	// Êı¾İ´ÓÎÄ¼şµÄÄÄ¸ö×Ö½Ú¿ªÊ¼
+		std::array<char, 4> id;	// å—çš„ 4 å­—èŠ‚æ ‡è®°ï¼Œæ¯”å¦‚ "fmt " æœ«å°¾è¿˜æœ‰ä¸€ä¸ªç©ºæ ¼
+		std::uint32_t size;	// å—å¤´è®°å½•çš„æ•°æ®é•¿åº¦ï¼Œå•ä½æ˜¯å­—èŠ‚
+		std::uint64_t dataOffset;	// æ•°æ®ä»æ–‡ä»¶çš„å“ªä¸ªå­—èŠ‚å¼€å§‹
 	};
 
 	struct WaveInfo {
-		std::uint16_t formatTag;		// ÒôÆµ¸ñÊ½±àºÅ£¬1 ´ú±í PCM
-		std::uint16_t channels;		// ÉùµÀÊı
-		std::uint32_t sampleRate;	// Ã¿Ãë²É¼¯¶àÉÙÖ¡
-		std::uint32_t byteRate;		// Æ½¾ùÃ¿ÃëµÄÒôÆµÊı¾İ×Ö½ÚÊı
-		std::uint16_t blockAlign;	// PCM ÀïÊÇÒ»Ö¡ÒôÆµÕ¼¶àÉÙ×Ö½Ú
-		std::uint16_t bitsPerSample;	// Ã¿¸ö²ÉÑùµãµÄÎ»Êı
-		std::uint64_t dataOffset;	// data ¿éµÄÒôÆµÊı¾İ´ÓÎÄ¼şµÄÄÄ¸ö×Ö½Ú¿ªÊ¼
-		std::uint32_t dataSize;		// data ¿éÀïÓĞ¶àÉÙ×Ö½ÚµÄÒôÆµÊı¾İ
+		std::uint16_t formatTag;		// éŸ³é¢‘æ ¼å¼ç¼–å·ï¼Œ1 ä»£è¡¨ PCM
+		std::uint16_t channels;		// å£°é“æ•°
+		std::uint32_t sampleRate;	// æ¯ç§’é‡‡é›†å¤šå°‘å¸§
+		std::uint32_t byteRate;		// å¹³å‡æ¯ç§’çš„éŸ³é¢‘æ•°æ®å­—èŠ‚æ•°
+		std::uint16_t blockAlign;	// PCM é‡Œæ˜¯ä¸€å¸§éŸ³é¢‘å å¤šå°‘å­—èŠ‚
+		std::uint16_t bitsPerSample;	// æ¯ä¸ªé‡‡æ ·ç‚¹çš„ä½æ•°
+		std::uint64_t dataOffset;	// data å—çš„éŸ³é¢‘æ•°æ®ä»æ–‡ä»¶çš„å“ªä¸ªå­—èŠ‚å¼€å§‹
+		std::uint32_t dataSize;		// data å—é‡Œæœ‰å¤šå°‘å­—èŠ‚çš„éŸ³é¢‘æ•°æ®
 	};
 
-	bool hasWaveHeader(const std::filesystem::path& path);	// Õâ¸öº¯ÊıÓÃÀ´¼ì²éÎÄ¼şÊÇ·ñÓĞ RIFF/WAVE ±êÊ¶
+	bool hasWaveHeader(const std::filesystem::path& path);	// è¿™ä¸ªå‡½æ•°ç”¨æ¥æ£€æŸ¥æ–‡ä»¶æ˜¯å¦æœ‰ RIFF/WAVE æ ‡è¯†
 
-	// °´ÎÄ¼şË³ĞòÄÃµ½¸÷¸ö¶¥²ã×Ó¿é£¬ÎÄ¼ş¶Á²»ÁË»òÕß¿éµÄ·¶Î§ÓĞÎÊÌâÊ±·µ»Ø nullopt
+	// æŒ‰æ–‡ä»¶é¡ºåºæ‹¿åˆ°å„ä¸ªé¡¶å±‚å­å—ï¼Œæ–‡ä»¶è¯»ä¸äº†æˆ–è€…å—çš„èŒƒå›´æœ‰é—®é¢˜æ—¶è¿”å› nullopt
 	std::optional<std::vector<WaveChunk>> readWaveChunks(const std::filesystem::path& path);
 
-	// ¶ÁÈ¡ fmt µÄ»ù±¾×Ö¶Î£¬¼ÇÂ¼ data µÄÎ»ÖÃºÍ³¤¶È£¬¶Á²»µ½¾Í·µ»Ø nullopt
+	// è¯»å– fmt çš„åŸºæœ¬å­—æ®µï¼Œè®°å½• data çš„ä½ç½®å’Œé•¿åº¦ï¼Œè¯»ä¸åˆ°å°±è¿”å› nullopt
 	std::optional<WaveInfo> readWaveInfo(const std::filesystem::path& path);
 
-	// °Ñ 16 Î» PCM ¶Á½ø AudioBuffer£¬Óöµ½¸ñÊ½²»Ö§³Ö»òÊı¾İÓĞÎÊÌâÊ±·µ»Ø nullopt
+	// æŠŠ 16 ä½ PCM è¯»è¿› AudioBufferï¼Œé‡åˆ°æ ¼å¼ä¸æ”¯æŒæˆ–æ•°æ®æœ‰é—®é¢˜æ—¶è¿”å› nullopt
 	std::optional<AudioBuffer> readWavePcm16(const std::filesystem::path& path);
 }
