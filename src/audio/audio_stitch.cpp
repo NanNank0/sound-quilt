@@ -70,6 +70,8 @@ namespace soundquilt {
 			std::vector<SegmentQuality> quality;
 			std::optional<double> typicalDbfs;
 			double gain = 1.0;
+			bool trimmedStart = false;
+			bool trimmedEnd = false;
 
 			// 采样率和声道数已经一致时直接用原录音，需要转换时才用新缓冲区
 			const AudioBuffer& audio() const {
@@ -93,10 +95,10 @@ namespace soundquilt {
 		}
 
 		AudioBuffer convertTrack(const AudioBuffer& input, std::uint32_t rate, std::uint16_t channels,
-			std::size_t frames) {
+			std::size_t frames, StitchRange range) {
 			AudioBuffer result{rate, channels, std::vector<float>(frames * channels)};
 			const auto downmix = channels != input.channels;
-			const auto last = input.frameCount() - 1;
+			const auto last = range.endFrame - range.firstFrame - 1;
 
 			// 换采样率时按时间找前后两个原始帧，再用线性插值
 			for (std::size_t frame = 0; frame < frames; frame++) {
@@ -106,7 +108,8 @@ namespace soundquilt {
 				const auto right = std::min(left + 1, last);
 				for (std::size_t channel = 0; channel < channels; channel++) {
 					result.samples[frame * channels + channel] = static_cast<float>(std::lerp(
-						frameSample(input, left, channel, downmix), frameSample(input, right, channel, downmix),
+						frameSample(input, range.firstFrame + left, channel, downmix),
+						frameSample(input, range.firstFrame + right, channel, downmix),
 						position - static_cast<double>(left)));
 				}
 			}
@@ -230,6 +233,18 @@ namespace soundquilt {
 				const auto& left = tracks[*before.source];
 				const auto& right = tracks[*after.source];
 				const auto boundary = after.startFrame;
+				if (left.end() == boundary && right.start == boundary && (left.trimmedEnd || right.trimmedStart)) {
+					// 裁剪后的两轨紧挨着，接缝两边各做几毫秒淡入淡出，避免突然跳变
+					const auto frames = std::min({halfFade / 2, before.frameCount / 2, after.frameCount / 2});
+					for (std::size_t i = 0; i < frames; i++) {
+						const auto gain = static_cast<float>(i) / static_cast<float>(frames);
+						for (std::size_t channel = 0; channel < channels; channel++) {
+							audio.samples[(boundary - 1 - i) * channels + channel] *= gain;
+							audio.samples[(boundary + i) * channels + channel] *= gain;
+						}
+					}
+					continue;
+				}
 				// 淡化只能用两轨都有样本的重叠部分，两侧也各自最多占相邻片段的一半
 				const auto start = std::max({left.start, right.start, boundary - std::min(halfFade, before.frameCount / 2)});
 				const auto end = std::min({left.end(), right.end(), boundary + std::min(halfFade, after.frameCount / 2)});
@@ -260,8 +275,10 @@ namespace soundquilt {
 	}
 
 	std::optional<StitchResult> stitchAligned(
-		std::span<const AudioBuffer> recordings, std::span<const double> startSeconds) {
+		std::span<const AudioBuffer> recordings, std::span<const double> startSeconds,
+		std::span<const StitchRange> ranges) {
 		if (recordings.empty() || recordings.size() != startSeconds.size() ||
+			(!ranges.empty() && ranges.size() != recordings.size()) ||
 			!std::ranges::all_of(startSeconds, [](double value) { return std::isfinite(value); })) {
 			return std::nullopt;
 		}
@@ -288,6 +305,19 @@ namespace soundquilt {
 		// 输出帧数既要能写进 RIFF 的长度字段，也要能放进采样缓冲区
 		const auto frameLimit = std::min<std::size_t>((maxRiffSize - 36) / bytesPerFrame,
 			std::vector<float>{}.max_size() / channels);
+		std::vector<double> trimmedStarts;
+		if (!ranges.empty()) {
+			trimmedStarts.reserve(recordings.size());
+			for (std::size_t i = 0; i < recordings.size(); i++) {
+				const auto range = ranges[i];
+				if (range.firstFrame >= range.endFrame || range.endFrame > recordings[i].frameCount()) {
+					return std::nullopt;
+				}
+				// 波形图仍显示原轨的起点，成品从实际保留下来的第一帧开始
+				trimmedStarts.push_back(startSeconds[i] + static_cast<double>(range.firstFrame) / recordings[i].sampleRate);
+			}
+			startSeconds = trimmedStarts;
+		}
 		const auto timelineStart = *std::ranges::min_element(startSeconds);
 		const auto blockFrames = std::max<std::size_t>(1, static_cast<std::size_t>(std::round(rate * selectionSeconds)));
 
@@ -297,18 +327,21 @@ namespace soundquilt {
 		for (std::size_t index = 0; index < recordings.size(); index++) {
 			const auto& input = recordings[index];
 			auto& track = tracks[index];
+			const auto range = ranges.empty() ? StitchRange{0, input.frameCount()} : ranges[index];
 			// 用最早的录音作为输出第 0 帧，把每轨的起始秒数换算成相对它的帧数
 			const auto start = std::round((startSeconds[index] - timelineStart) * rate);
 			const auto length = std::max(1.0,
-				std::round(static_cast<double>(input.frameCount()) * rate / input.sampleRate));
+				std::round(static_cast<double>(range.endFrame - range.firstFrame) * rate / input.sampleRate));
 			if (start > static_cast<double>(frameLimit) || length > static_cast<double>(frameLimit) - start) {
 				return std::nullopt;
 			}
 
 			track.original = &input;
 			track.start = static_cast<std::size_t>(start);
-			if (input.sampleRate != rate || input.channels != channels) {
-				track.converted = convertTrack(input, rate, channels, static_cast<std::size_t>(length));
+			track.trimmedStart = range.firstFrame != 0;
+			track.trimmedEnd = range.endFrame != input.frameCount();
+			if (input.sampleRate != rate || input.channels != channels || track.trimmedStart || track.trimmedEnd) {
+				track.converted = convertTrack(input, rate, channels, static_cast<std::size_t>(length), range);
 			}
 			totalFrames = std::max(totalFrames, track.end());
 			auto quality = analyzeAudioQuality(track.audio(), selectionSeconds);

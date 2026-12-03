@@ -43,7 +43,21 @@ int main() {
 	const auto missing = soundquilt::alignRecordings(disconnected);
 	check(missing.size() == 2 && missing[0] == 0.0 && !missing[1], "unconnected recording is not assigned a start");
 
+	const auto ordered = soundquilt::planOrderedStitch(chain);
+	check(ordered && ordered->matchedBoundaries == 2 && ordered->startSeconds[1] == 0.5 &&
+		ordered->startSeconds[2] == 1.0 && ordered->ranges[1].firstFrame == sampleRate / 2 &&
+		ordered->ranges[2].firstFrame == sampleRate / 2, "ordered join finds duplicate edges on three tracks");
+	if (ordered) {
+		const auto joined = soundquilt::stitchAligned(chain, ordered->startSeconds, ordered->ranges);
+		check(joined && joined->audio.frameCount() == master.frameCount() && joined->sections.size() == 3 &&
+			joined->sections[1].startFrame == sampleRate && joined->sections[2].startFrame == sampleRate * 3 / 2,
+			"ordered join renders each overlapping section only once");
+	}
+
 	const std::array separated{constant(4000, 0.125f), constant(4000, 0.25f)};
+	const auto direct = soundquilt::planOrderedStitch(separated);
+	check(direct && direct->matchedBoundaries == 0 && direct->startSeconds[1] == 0.5 &&
+		direct->ranges[1].firstFrame == 0, "ordered join leaves unrelated edges intact");
 	const auto gap = soundquilt::stitchAligned(separated, std::array{-0.5, 1.0});
 	check(gap && gap->timelineStartSeconds == -0.5 && gap->audio.frameCount() == 16000 &&
 		gap->sections.size() == 3 && !gap->sections[1].source &&
@@ -87,5 +101,7 @@ int main() {
 		std::abs(common->audio.samples[3999] - 0.125f) < 0.00001f, "resampling and channel conversion");
 	check(!soundquilt::stitchAligned(choices, std::array{0.0, 1e10}), "RIFF output limit");
 	check(!soundquilt::stitchAligned(choices, std::array{0.0}), "missing starts");
+	check(!soundquilt::stitchAligned(choices, std::array{0.0, 1.0},
+		std::array{soundquilt::StitchRange{0, sampleRate}, soundquilt::StitchRange{100, 100}}), "empty trim range");
 	return failures ? 1 : 0;
 }

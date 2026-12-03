@@ -5,6 +5,7 @@ add_library(soundquilt_core STATIC
 	audio/time_offset.cpp
 	audio/audio_quality.cpp
 	audio/audio_stitch.cpp
+	audio/ordered_stitch.cpp
 	audio/wav_writer.cpp
 )
 

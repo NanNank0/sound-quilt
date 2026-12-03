@@ -81,6 +81,7 @@ namespace soundquilt::desktop {
 		moveUp_->setToolTip(QStringLiteral("所选轨道上移"));
 		moveDown_->setToolTip(QStringLiteral("所选轨道下移"));
 		order_ = button(tools, QStringLiteral("按顺序接续"), "inOrder", [this] { joinInOrder(); });
+		order_->setToolTip(QStringLiteral("按列表顺序接续，识别到首尾重复时只保留一份"));
 		align_ = button(tools, QStringLiteral("自动对齐"), "align", [this] { autoAlign(); });
 		tools->addWidget(new QLabel(QStringLiteral("搜索范围 ±"), content));
 		search_ = new QDoubleSpinBox(content);
@@ -266,9 +267,15 @@ namespace soundquilt::desktop {
 				audio_->reserve(audio_->size() + imported->size());
 				tracks_.reserve(tracks_.size() + imported->size());
 				starts_.reserve(starts_.size() + imported->size());
+				if (!ranges_.empty()) {
+					ranges_.reserve(ranges_.size() + imported->size());
+				}
 				invalidateResult();
 				for (auto& recording : *imported) {
 					starts_.push_back(tracks_.empty() ? std::optional{0.0} : std::nullopt);
+					if (!ranges_.empty()) {
+						ranges_.push_back({0, recording.audio.frameCount()});
+					}
 					tracks_.push_back(std::move(recording.view));
 					audio_->push_back(std::move(recording.audio));
 				}
@@ -276,12 +283,18 @@ namespace soundquilt::desktop {
 			}
 		} else if (auto* positions = std::get_if<Positions>(&completed.value)) {
 			invalidateResult();
+			ranges_.clear();
 			for (std::size_t index = 0; index < positions->size(); index++) {
 				// 只更新这次成功匹配的轨道，没匹配上的保留原位置
 				if ((*positions)[index]) {
 					starts_[index] = (*positions)[index];
 				}
 			}
+			rebuildTrackTable();
+		} else if (auto* plan = std::get_if<OrderedStitchPlan>(&completed.value)) {
+			invalidateResult();
+			starts_.assign(plan->startSeconds.begin(), plan->startSeconds.end());
+			ranges_ = std::move(plan->ranges);
 			rebuildTrackTable();
 		} else if (auto* render = std::get_if<Rendered>(&completed.value)) {
 			invalidateResult();
@@ -325,6 +338,15 @@ namespace soundquilt::desktop {
 			const auto& view = tracks_[index];
 			auto* name = labelItem(QFileInfo(view.file).fileName());
 			name->setToolTip(view.file);
+			if (!ranges_.empty()) {
+				const auto& audio = (*audio_)[index];
+				const auto range = ranges_[index];
+				if (range.firstFrame != 0 || range.endFrame != audio.frameCount()) {
+					name->setToolTip(view.file + QStringLiteral("\n成品使用原录音的 %1 到 %2 秒")
+						.arg(static_cast<double>(range.firstFrame) / audio.sampleRate, 0, 'f', 3)
+						.arg(static_cast<double>(range.endFrame) / audio.sampleRate, 0, 'f', 3));
+				}
+			}
 			tracksTable_->setItem(row, 0, name);
 			tracksTable_->setItem(row, 1, labelItem(QString::number(view.duration, 'f', 3)));
 			auto* start = new QTableWidgetItem(starts_[index] ? seconds(*starts_[index]) : QStringLiteral("未定位"));
@@ -398,6 +420,9 @@ namespace soundquilt::desktop {
 		audio_->erase(audio_->begin() + row);
 		tracks_.erase(tracks_.begin() + row);
 		starts_.erase(starts_.begin() + row);
+		if (!ranges_.empty()) {
+			ranges_.erase(ranges_.begin() + row);
+		}
 		rebuildTrackTable();
 		status_->setText(QStringLiteral("已移除所选轨道"));
 	}
@@ -412,6 +437,9 @@ namespace soundquilt::desktop {
 		std::swap((*audio_)[row], (*audio_)[next]);
 		std::swap(tracks_[row], tracks_[next]);
 		std::swap(starts_[row], starts_[next]);
+		if (!ranges_.empty()) {
+			std::swap(ranges_[row], ranges_[next]);
+		}
 		tracksTable_->setCurrentCell(next, 0);
 		rebuildTrackTable();
 		status_->setText(QStringLiteral("已调整轨道顺序"));
@@ -489,15 +517,18 @@ namespace soundquilt::desktop {
 		if (busy_ || tracks_.size() < 2) {
 			return;
 		}
-		invalidateResult();
-		double start = 0.0;
-		for (std::size_t index = 0; index < tracks_.size(); index++) {
-			starts_[index] = start;
-			// 下一轨从当前录音播完的位置开始，按表格顺序首尾相接
-			start += tracks_[index].duration;
-		}
-		rebuildTrackTable();
-		status_->setText(QStringLiteral("已按列表顺序接续，相邻录音间隔为零"));
+		const auto audio = std::shared_ptr<const std::vector<AudioBuffer>>(audio_);
+		startTask(QStringLiteral("正在检查相邻录音首尾是否有重复"), 0,
+			[audio](QPromise<TaskResult>&) {
+				auto plan = planOrderedStitch(*audio);
+				if (!plan) {
+					return TaskResult{QStringLiteral("接续失败，请检查输入录音")};
+				}
+				const auto remaining = audio->size() - 1 - plan->matchedBoundaries;
+				const auto status = QStringLiteral("已按列表顺序接续，去重 %1 处，直接接续 %2 处")
+					.arg(plan->matchedBoundaries).arg(remaining);
+				return TaskResult{status, std::move(*plan)};
+			});
 	}
 
 	void MainWindow::makePreview() {
@@ -512,8 +543,8 @@ namespace soundquilt::desktop {
 		const auto previewName = temporary_.isValid()
 			? temporary_.filePath(QStringLiteral("preview-%1.wav").arg(previewSerial_++)) : QString{};
 		startTask(QStringLiteral("正在按轨道位置生成拼接"), 0,
-			[audio, starts = std::move(starts), previewName](QPromise<TaskResult>&) {
-				auto result = stitchAligned(*audio, starts);
+			[audio, starts = std::move(starts), ranges = ranges_, previewName](QPromise<TaskResult>&) {
+				auto result = stitchAligned(*audio, starts, ranges);
 				if (!result) {
 					return TaskResult{QStringLiteral("拼接失败，请核对轨道位置和录音长度")};
 				}

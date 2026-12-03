@@ -152,3 +152,4 @@ vite.config.ts.timestamp-*
 /build/
 /out/
 /.vs/
+/tests/true_test/

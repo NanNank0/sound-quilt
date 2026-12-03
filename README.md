@@ -11,7 +11,7 @@ Stitch scattered phone recordings into one complete take.
 在 [GitHub Releases](https://github.com/NanNank0/sound-quilt/releases) 打开所需版本，在 **Assets** 里下载 Windows x64 的 `SoundQuilt-<版本>-win64.zip`。解压整个 ZIP 后运行 `bin/soundquilt_desktop.exe`
 
 1. 导入 WAV、MP3 或 M4A 录音
-2. 录音有共同片段时用「自动对齐」。已知起点时可以手动填写时间，想按列表顺序首尾相接就选「按顺序接续」
+2. 多台设备同时录到一段话时用「自动对齐」，也可以手动填写起点。想按列表顺序接续时选「按顺序接续」，能匹配的首尾重复只保留一份
 3. 所有轨道定位后，点「生成拼接」，试听后导出 WAV 成品或 TSV 时间表
 
 从源码构建 Qt 版、打包或处理启动问题，可以看[桌面版详细指南](docs/desktop.md)

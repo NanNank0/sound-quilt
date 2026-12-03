@@ -87,7 +87,8 @@ private slots:
 		const auto contents = QString::fromUtf8(report.readAll());
 		QVERIFY(contents.contains(QStringLiteral("1.250000\t2.000000\t缺失")));
 		window.joinInOrder();
-		QCOMPARE(tracks->item(1, 2)->text().toDouble(), 1.25);
+		QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 15000);
+		QCOMPARE(tracks->item(1, 2)->text().toDouble(), 0.75);
 		window.makePreview();
 		QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 15000);
 		QCOMPARE(sections->rowCount(), 2);
@@ -97,6 +98,7 @@ private slots:
 		window.findChild<QPushButton*>(QStringLiteral("moveUp"))->click();
 		QCOMPARE(tracks->item(0, 0)->text(), QStringLiteral("录音 前.wav"));
 		window.joinInOrder();
+		QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 15000);
 		window.makePreview();
 		QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 15000);
 
@@ -121,15 +123,25 @@ private slots:
 		QTRY_VERIFY_WITH_TIMEOUT(!sequential.busy(), 45000);
 		auto* tracks = sequential.findChild<QTableWidget*>(QStringLiteral("tracks"));
 		QCOMPARE(tracks->rowCount(), 2);
-		sequential.joinInOrder();
+		auto* order = sequential.findChild<QPushButton*>(QStringLiteral("inOrder"));
+		QVERIFY(order && order->isEnabled());
+		order->click();
+		QTRY_VERIFY_WITH_TIMEOUT(!sequential.busy(), 15000);
+		const auto start = tracks->item(1, 2)->text().toDouble();
+		QVERIFY2(start > 1.0 && start < 1.2, qPrintable(QString::number(start)));
 		sequential.makePreview();
 		QTRY_VERIFY_WITH_TIMEOUT(!sequential.busy(), 15000);
+		auto* sections = sequential.findChild<QTableWidget*>(QStringLiteral("sections"));
+		QCOMPARE(sections->rowCount(), 2);
+		const auto cut = sections->item(1, 0)->text().toDouble();
+		QVERIFY(cut > 1.65 && cut < 1.75);
+		QVERIFY(cut - start > 0.59 && cut - start < 0.70);
 		const auto first = output.filePath(QStringLiteral("分段成品.wav"));
 		sequential.exportWaveFile(first);
 		QTRY_VERIFY_WITH_TIMEOUT(!sequential.busy(), 15000);
 		const auto sequence = soundquilt::readWavePcm16(nativePath(first));
 		QVERIFY(sequence);
-		QVERIFY(sequence->durationSeconds() > 3.5 && sequence->durationSeconds() < 3.9);
+		QVERIFY(sequence->durationSeconds() > 2.7 && sequence->durationSeconds() < 3.0);
 
 		MainWindow distances;
 		distances.importFiles({inputs.filePath(QStringLiteral("同一人-中.m4a")),

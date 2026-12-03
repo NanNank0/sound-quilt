@@ -53,7 +53,7 @@ namespace soundquilt::desktop {
 		using Positions = std::vector<std::optional<double>>;
 		struct TaskResult {
 			QString status;
-			std::variant<std::monostate, std::vector<LoadedTrack>, Positions, Rendered> value{};
+			std::variant<std::monostate, std::vector<LoadedTrack>, Positions, OrderedStitchPlan, Rendered> value{};
 		};
 		using Task = std::function<TaskResult(QPromise<TaskResult>&)>;
 
@@ -74,6 +74,7 @@ namespace soundquilt::desktop {
 		std::shared_ptr<std::vector<AudioBuffer>> audio_ = std::make_shared<std::vector<AudioBuffer>>();
 		std::vector<RecordingView> tracks_;
 		Positions starts_;
+		std::vector<StitchRange> ranges_;
 		QFutureWatcher<TaskResult> watcher_;
 		QTemporaryDir temporary_;
 		Rendered rendered_;

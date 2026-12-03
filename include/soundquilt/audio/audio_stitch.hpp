@@ -24,11 +24,26 @@ namespace soundquilt {
 		std::vector<StitchSection> sections;
 	};
 
+	struct StitchRange {
+		std::size_t firstFrame;
+		std::size_t endFrame; // 右端点不包含在保留范围内
+	};
+
+	struct OrderedStitchPlan {
+		std::vector<double> startSeconds; // 原录音第 0 帧在时间轴上的位置
+		std::vector<StitchRange> ranges;
+		std::size_t matchedBoundaries = 0;
+	};
+
 	// 以第一份录音为时间零点，无法连到第一份的轨道保留空值
 	std::vector<std::optional<double>> alignRecordings(
 		std::span<const AudioBuffer> recordings, double maxOffsetSeconds = defaultMaxTimeOffsetSeconds);
 
+	// 按列表顺序接续，匹配可靠时裁掉接缝处的重复录音
+	std::optional<OrderedStitchPlan> planOrderedStitch(std::span<const AudioBuffer> recordings);
+
 	// 已知起始时间也可以直接拼接，输出从最早的录音开始
 	std::optional<StitchResult> stitchAligned(
-		std::span<const AudioBuffer> recordings, std::span<const double> startSeconds);
+		std::span<const AudioBuffer> recordings, std::span<const double> startSeconds,
+		std::span<const StitchRange> ranges = {});
 }
