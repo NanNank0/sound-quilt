@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 
@@ -33,4 +33,9 @@ namespace soundquilt {
 	// 按时间切段后逐段分析，空录音返回空列表，参数或样本有问题时返回 nullopt
 	std::optional<std::vector<SegmentQuality>> analyzeAudioQuality(
 		const AudioBuffer& audio, double segmentSeconds = defaultQualitySegmentSeconds);
+
+	// 仅比较已对齐的交集。a[i] 与 b[i] 覆盖相同时间段，但 startFrame 相对于各自音轨。
+	// 评分片段应各自连续；仅修正 score，保留原始单轨检测字段。
+	void refinePairedQuality(const AudioBuffer& first, const AudioBuffer& second,
+		std::vector<SegmentQuality>& a, std::vector<SegmentQuality>& b);
 }

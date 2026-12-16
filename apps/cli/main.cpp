@@ -4,6 +4,7 @@
 #include "soundquilt/audio/time_offset.hpp"
 #include "soundquilt/audio/wav_reader.hpp"
 #include "soundquilt/audio/wav_writer.hpp"
+#include "timeline.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -16,17 +17,17 @@
 #include <vector>
 
 /*
-* ÕâÀï½âÊÍÒ»ÏÂ£¬Ö®Ç°Ñ§µÄÖ÷ÒªµÄ main.cpp ´ó¶àÊı¶¼ÊÇÕâÑùĞ´µÄ£º
+* è¿™é‡Œè§£é‡Šä¸€ä¸‹ï¼Œä¹‹å‰å­¦çš„ä¸»è¦çš„ main.cpp å¤§å¤šæ•°éƒ½æ˜¯è¿™æ ·å†™çš„ï¼š
 * #inlcude <bits/stdc++.h>
 * using namespace std;
 * int main(){
 *   return 0;
 * }
-* µ«ÊÇ Soundquilt Òª´ÓÃüÁîĞĞ½ÓÊÜÒ»¸ö WAV Â·¾¶À´Ö´ĞĞ
-* ËùÒÔÈë¿Ú»»³ÉÁË argc ºÍ argv Á½¸ö²ÎÊı
-* argc ÊÇ²ÎÊı¸öÊı£¬argv ÊÇ´æ²ÎÊıµÄÁĞ±í
-* .\soundquilt.exe "D:\Â¼Òô\ÏÖ³¡ 01.wav"
-* ÕâÑùµÄ»°ÓÃ·¨¾ÍÊÇ argc = 2£¬argv[0] = .\soundquilt.exe £¬ argv[1] = "D:\Â¼Òô\ÏÖ³¡ 01.wav"
+* ä½†æ˜¯ Soundquilt è¦ä»å‘½ä»¤è¡Œæ¥å—ä¸€ä¸ª WAV è·¯å¾„æ¥æ‰§è¡Œ
+* æ‰€ä»¥å…¥å£æ¢æˆäº† argc å’Œ argv ä¸¤ä¸ªå‚æ•°
+* argc æ˜¯å‚æ•°ä¸ªæ•°ï¼Œargv æ˜¯å­˜å‚æ•°çš„åˆ—è¡¨
+* .\soundquilt.exe "D:\å½•éŸ³\ç°åœº 01.wav"
+* è¿™æ ·çš„è¯ç”¨æ³•å°±æ˜¯ argc = 2ï¼Œargv[0] = .\soundquilt.exe ï¼Œ argv[1] = "D:\å½•éŸ³\ç°åœº 01.wav"
 */
 
 namespace {
@@ -80,7 +81,7 @@ namespace {
             return 1;
         }
 
-        // ÕıÖµ±íÊ¾Í¬Ò»¸öÉùÒôÔÚµÚ¶ş·İÂ¼ÒôÀï³öÏÖµÃ¸üÍí
+        // æ­£å€¼è¡¨ç¤ºåŒä¸€ä¸ªå£°éŸ³åœ¨ç¬¬äºŒä»½å½•éŸ³é‡Œå‡ºç°å¾—æ›´æ™š
         std::cout << std::setprecision(10)
             << "Offset: " << offset->seconds() << " s\n"
             << "Offset frames: " << offset->frames << " at " << offset->sampleRate << " Hz\n"
@@ -88,6 +89,9 @@ namespace {
             << "Overlap: " << offset->overlapSeconds << " s\n";
         if (offset->supportingWindows > 0) {
             std::cout << "Supporting windows: " << offset->supportingWindows << '\n';
+        }
+        if (offset->driftPpm != 0.0) {
+            std::cout << "Clock drift (ppm): " << offset->driftPpm << '\n';
         }
         return 0;
     }
@@ -105,7 +109,7 @@ namespace {
             return 1;
         }
 
-        // Ã¿¶ÎÕ¼Ò»ĞĞ£¬ÆğÖ¹Ê±¼ä´ÓÖ¡Êı»»³ÉÃë£¬ÆµÆ×Êı¾İÌ«ÉÙÊ±ÏÔÊ¾ n/a
+        // æ¯æ®µå ä¸€è¡Œï¼Œèµ·æ­¢æ—¶é—´ä»å¸§æ•°æ¢æˆç§’ï¼Œé¢‘è°±æ•°æ®å¤ªå°‘æ—¶æ˜¾ç¤º n/a
         std::cout << "start_s\tend_s\trms_dbfs\tpeak_dbfs\tfull_scale_ratio\tspeech_band_ratio\t"
             << "spectral_flatness\tspeech_ratio\tnoise_ratio\tnoise_dbfs\tscore\tflags\n"
             << std::fixed << std::setprecision(6);
@@ -147,8 +151,8 @@ namespace {
         return 0;
     }
 
-    int stitchWaveFiles(const std::filesystem::path& output,
-        const std::vector<std::filesystem::path>& files, double maxOffsetSeconds) {
+    int stitchWaveFiles(const std::filesystem::path& output, const std::vector<std::filesystem::path>& files,
+        double maxOffsetSeconds, bool ordered, bool fullTimeline) {
         std::vector<soundquilt::AudioBuffer> recordings;
         recordings.reserve(files.size());
         for (std::size_t index = 0; index < files.size(); index++) {
@@ -160,21 +164,36 @@ namespace {
             recordings.push_back(std::move(*audio));
         }
 
-        // °Ñ´«ÈëµÄµÚÒ»·İÂ¼Òôµ±×÷Ê±¼ä²Î¿¼£¬ÓĞÂ¼Òô¶Ô²»ÉÏ¾ÍÏÈ±¨´í£¬±ÜÃâÉÃ×Ô¸øËü°²ÅÅÎ»ÖÃ
-        const auto alignment = soundquilt::alignRecordings(recordings, maxOffsetSeconds);
-        std::vector<double> starts;
-        starts.reserve(alignment.size());
-        for (std::size_t index = 0; index < alignment.size(); index++) {
-            if (!alignment[index]) {
-                std::cerr << "Error: Recording " << index + 1 << " could not be aligned with the group.\n";
+        std::optional<soundquilt::StitchResult> result;
+        if (ordered) {
+            const auto plan = soundquilt::planOrderedStitch(recordings);
+            if (!plan) {
+                std::cerr << "Error: Could not plan the ordered recording boundaries.\n";
                 return 1;
             }
-            starts.push_back(*alignment[index]);
+            result = soundquilt::stitchAligned(recordings, plan->startSeconds, plan->ranges);
+            std::cerr << "Ordered join: " << plan->matchedBoundaries << " matched, "
+                << recordings.size() - 1 - plan->matchedBoundaries << " direct.\n";
+            if (plan->conflictingBoundaries) {
+                std::cerr << "Warning: " << plan->conflictingBoundaries
+                    << " conflicting boundaries kept uncut. Check for repetitions.\n";
+            }
+        } else {
+            // å¯¹é½ç¼ºå¤±æ—¶ä¸æ“…è‡ªè¡¥é›¶ã€‚æ¯è½¨æ—¶é’Ÿåå·®éšèµ·ç‚¹ä¸€åŒäº¤ç»™æ¸²æŸ“å™¨ã€‚
+            const auto plan = soundquilt::planAlignment(recordings, maxOffsetSeconds);
+            std::vector<double> starts;
+            starts.reserve(plan.positions.size());
+            for (std::size_t index = 0; index < plan.positions.size(); index++) {
+                if (!plan.positions[index]) {
+                    std::cerr << "Error: Recording " << index + 1 << " could not be aligned with the group.\n";
+                    return 1;
+                }
+                starts.push_back(*plan.positions[index]);
+            }
+            result = soundquilt::stitchAligned(recordings, starts, {}, plan.driftPpm);
         }
-
-        const auto result = soundquilt::stitchAligned(recordings, starts);
         if (!result) {
-            std::cerr << "Error: Could not assemble the aligned recordings as PCM16 WAV.\n";
+            std::cerr << "Error: Could not assemble the recordings as PCM16 WAV.\n";
             return 1;
         }
         if (!soundquilt::writeWavePcm16(output, result->audio)) {
@@ -182,49 +201,59 @@ namespace {
             return 1;
         }
 
-        // Êä³öÊ±¼ä±í°´³ÉÆ·µÄÊ±¼ä×ß£¬À´Ô´±àºÅ°´ÃüÁîĞĞÀïµÄÊäÈëË³ĞòÊı
-        const double rate = result->audio.sampleRate;
-        std::cout << "start_s\tend_s\tsource\n" << std::fixed << std::setprecision(6);
-        for (const auto& section : result->sections) {
-            std::cout << section.startFrame / rate << '\t' << (section.startFrame + section.frameCount) / rate << '\t';
-            if (section.source) {
-                std::cout << *section.source + 1;
-            } else {
-                std::cout << "missing";
-            }
-            std::cout << '\n';
-        }
+        // è¾“å‡ºæ—¶é—´è¡¨æŒ‰æˆå“çš„æ—¶é—´èµ°ï¼Œæ¥æºç¼–å·æŒ‰å‘½ä»¤è¡Œé‡Œçš„è¾“å…¥é¡ºåºæ•°
+        soundquilt::writeTimeline(std::cout, *result, fullTimeline, [](std::optional<std::size_t> source) {
+            return source ? std::to_string(*source + 1) : std::string("missing");
+        });
         return 0;
     }
 }
 
-#ifdef _WIN32   // Windows ÌØ¹©°æ
+#ifdef _WIN32   // Windows ç‰¹ä¾›ç‰ˆ
 int wmain(int argc, wchar_t* argv[]) {
 #else
 int main(int argc, char* argv[]) {
 #endif
-    if (argc >= 2 && std::filesystem::path(argv[1]) == "stitch") {
+    const bool ordered = argc >= 2 && std::filesystem::path(argv[1]) == "join";
+    if (ordered || (argc >= 2 && std::filesystem::path(argv[1]) == "stitch")) {
         double maxOffsetSeconds = soundquilt::defaultMaxTimeOffsetSeconds;
-        // Ä¬ÈÏ argv[2] ¾ÍÊÇÊä³öÂ·¾¶£¬´øËÑË÷·¶Î§Ê±ÒªÌø¹ıÑ¡ÏîºÍËüµÄÃëÊı
+        bool fullTimeline = false, explicitRange = false;
         int outputIndex = 2;
-        if (argc >= 3 && std::filesystem::path(argv[2]) == "--max-offset") {
-            const auto seconds = argc >= 4 ? parseSeconds(argv[3]) : std::nullopt;
-            if (!seconds || *seconds < 0.0) {
-                std::cerr << "Error: --max-offset must be a finite, non-negative number.\n";
-                return 2;
+        while (outputIndex < argc) {
+            const std::filesystem::path option(argv[outputIndex]);
+            if (option == "--") {
+                ++outputIndex;
+                break;
             }
-            maxOffsetSeconds = *seconds;
-            outputIndex = 4;
+            if (option == "--timeline-full" && !fullTimeline) {
+                fullTimeline = true;
+                ++outputIndex;
+            } else if (option == "--max-offset" && !ordered && !explicitRange) {
+                const auto seconds = outputIndex + 1 < argc ? parseSeconds(argv[outputIndex + 1]) : std::nullopt;
+                if (!seconds || *seconds < 0.0) {
+                    std::cerr << "Error: --max-offset must be a finite, non-negative number.\n";
+                    return 2;
+                }
+                maxOffsetSeconds = *seconds;
+                explicitRange = true;
+                outputIndex += 2;
+            } else if (option.native().starts_with(std::filesystem::path("--").native())) {
+                std::cerr << "Error: unexpected or repeated option.\n";
+                return 2;
+            } else {
+                break;
+            }
         }
         if (argc < outputIndex + 3) {
-            std::cerr << "Usage: soundquilt stitch [--max-offset seconds] <output.wav> <first.wav> <second.wav> [...]\n";
+            std::cerr << "Usage: soundquilt " << (ordered ? "join" : "stitch [--max-offset seconds]")
+                << " [--timeline-full] <output.wav> <first.wav> <second.wav> [...]\n";
             return 2;
         }
         std::vector<std::filesystem::path> inputs;
         for (int index = outputIndex + 1; index < argc; index++) {
             inputs.emplace_back(argv[index]);
         }
-        return stitchWaveFiles(std::filesystem::path(argv[outputIndex]), inputs, maxOffsetSeconds);
+        return stitchWaveFiles(std::filesystem::path(argv[outputIndex]), inputs, maxOffsetSeconds, ordered, fullTimeline);
     }
 
     if (argc == 2 && std::filesystem::path(argv[1]) != "analyze") {
@@ -245,7 +274,8 @@ int main(int argc, char* argv[]) {
         std::cerr << "Usage: soundquilt <wav-file>\n"
             << "       soundquilt align <first.wav> <second.wav> [max-offset-seconds]\n"
             << "       soundquilt analyze <wav-file> [segment-seconds]\n"
-            << "       soundquilt stitch [--max-offset seconds] <output.wav> <first.wav> <second.wav> [...]\n";
+            << "       soundquilt stitch [--max-offset seconds] [--timeline-full] <output.wav> <first.wav> <second.wav> [...]\n"
+            << "       soundquilt join [--timeline-full] <output.wav> <first.wav> <second.wav> [...]\n";
         return 2;
     }
 

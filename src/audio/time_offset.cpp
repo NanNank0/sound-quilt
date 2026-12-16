@@ -9,19 +9,19 @@
 #include <vector>
 
 /*
-* Õâ¸öÎÄ¼şÊÇÓÃÀ´½â¾öÁ½¶ÎÉùÒôÑÓÊ±µÄÎÊÌâ£¬¾Ù¸öÀı×Ó
-* Ö¡ÏÂ±ê	0	1	2	3	4	5
-* ÎÄ¼şÒ»	2	5	1	4
-* ÎÄ¼ş¶ş	0	0	2	5	1	4
-* Õâ¸öÂ¼µÄÊÇÍ¬Ò»¶ÎÉùÒô£¬µ«ÊÇ³öÉùµÄÎ»ÖÃ²»Ò»Ñù
-* ËùÒÔÒª¼ÆËãÖĞ¼ä¼ä¸ôµÄÊ±¼äÈ»ºó°ÑËüÀ­»ØÀ´
-* ÕâÀïËã³öµÄÊÇ +2£¬¶ÔÆëÊ±¾Í±ÈÎÄ¼şÒ»µÄµÚ i Ö¡ºÍÎÄ¼ş¶şµÄµÚ i + 2 Ö¡
-* ÕûÌå·ÖÁ½²½£¬ÏÈÓÃµÍ²ÉÑùÂÊÕÒ´ó¸ÅÎ»ÖÃ£¬ÔÙÔÚÄÇ¸öÎ»ÖÃ¸½½üÏ¸²é
+* è¿™ä¸ªæ–‡ä»¶æ˜¯ç”¨æ¥è§£å†³ä¸¤æ®µå£°éŸ³å»¶æ—¶çš„é—®é¢˜ï¼Œä¸¾ä¸ªä¾‹å­
+* å¸§ä¸‹æ ‡	0	1	2	3	4	5
+* æ–‡ä»¶ä¸€	2	5	1	4
+* æ–‡ä»¶äºŒ	0	0	2	5	1	4
+* è¿™ä¸ªå½•çš„æ˜¯åŒä¸€æ®µå£°éŸ³ï¼Œä½†æ˜¯å‡ºå£°çš„ä½ç½®ä¸ä¸€æ ·
+* æ‰€ä»¥è¦è®¡ç®—ä¸­é—´é—´éš”çš„æ—¶é—´ç„¶åæŠŠå®ƒæ‹‰å›æ¥
+* è¿™é‡Œç®—å‡ºçš„æ˜¯ +2ï¼Œå¯¹é½æ—¶å°±æ¯”æ–‡ä»¶ä¸€çš„ç¬¬ i å¸§å’Œæ–‡ä»¶äºŒçš„ç¬¬ i + 2 å¸§
+* æ•´ä½“åˆ†ä¸¤æ­¥ï¼Œå…ˆç”¨ä½é‡‡æ ·ç‡æ‰¾å¤§æ¦‚ä½ç½®ï¼Œå†åœ¨é‚£ä¸ªä½ç½®é™„è¿‘ç»†æŸ¥
 */
 
 namespace soundquilt {
 	namespace {
-		// ´Ö²éÃ¿Ãë×î¶à¿´ 2000 ¸ö²ÉÑùµã£¬Ï¸²éµÄ±È½Ï²ÉÑùÂÊ×î¸ß 48000 Hz
+		// ç²—æŸ¥æ¯ç§’æœ€å¤šçœ‹ 2000 ä¸ªé‡‡æ ·ç‚¹ï¼Œç»†æŸ¥çš„æ¯”è¾ƒé‡‡æ ·ç‡æœ€é«˜ 48000 Hz
 		constexpr std::uint32_t coarseSampleRate = 2000;
 		constexpr std::uint32_t maxFineSampleRate = 48000;
 		constexpr double minimumCorrelation = 0.5;
@@ -43,19 +43,19 @@ namespace soundquilt {
 		}
 
 		std::size_t frameCountAtRate(const AudioBuffer& audio, std::uint32_t rate) {
-			// ÏÈËãÍêÕûÃëÊıÄÜ»»³É¶àÉÙÖ¡£¬ÔÙËãÓàÏÂµÄÖ¡£¬·Ö¿ªËã¿ÉÒÔ±ÜÃâÓÃÕû¶ÎÖ¡ÊıÈ¥³Ë²ÉÑùÂÊ
+			// å…ˆç®—å®Œæ•´ç§’æ•°èƒ½æ¢æˆå¤šå°‘å¸§ï¼Œå†ç®—ä½™ä¸‹çš„å¸§ï¼Œåˆ†å¼€ç®—å¯ä»¥é¿å…ç”¨æ•´æ®µå¸§æ•°å»ä¹˜é‡‡æ ·ç‡
 			const auto frames = audio.frameCount();
 			return frames / audio.sampleRate * rate + static_cast<std::size_t>(
 				std::uint64_t{frames % audio.sampleRate} * rate / audio.sampleRate);
 		}
 
 		std::size_t minimumOverlapFrames(std::uint32_t rate) {
-			// ËÄ·ÖÖ®Ò»Ãë»»³ÉÖ¡Êı£¬ÏòÉÏÈ¡Õû£¬Í¬Ê±ÖÁÉÙÒªÓĞ 16 Ö¡
+			// å››åˆ†ä¹‹ä¸€ç§’æ¢æˆå¸§æ•°ï¼Œå‘ä¸Šå–æ•´ï¼ŒåŒæ—¶è‡³å°‘è¦æœ‰ 16 å¸§
 			return std::max<std::size_t>(16, (std::uint64_t{rate} + 3) / 4);
 		}
 
 		std::int64_t offsetLimit(double seconds, std::uint32_t rate, std::size_t availableFrames) {
-			// °ÑÓÃ»§¸øµÄËÑË÷ÃëÊı»»³ÉÖ¡Êı£¬ÔÙÏŞÖÆÔÚ»¹ÄÜ´Õ¹»ÖØµşµÄ·¶Î§Àï
+			// æŠŠç”¨æˆ·ç»™çš„æœç´¢ç§’æ•°æ¢æˆå¸§æ•°ï¼Œå†é™åˆ¶åœ¨è¿˜èƒ½å‡‘å¤Ÿé‡å çš„èŒƒå›´é‡Œ
 			const auto frames = seconds * rate;
 			return frames >= static_cast<double>(availableFrames)
 				? static_cast<std::int64_t>(availableFrames)
@@ -63,14 +63,14 @@ namespace soundquilt {
 		}
 
 		Overlap overlapAt(std::size_t firstCount, std::size_t secondCount, std::int64_t offset) {
-			// ±ÈÈçÆ«ÒÆ +2 Ê±´ÓµÚÒ»¶ÎµÄµÚ 0 Ö¡ºÍµÚ¶ş¶ÎµÄµÚ 2 Ö¡¿ªÊ¼±È£¬Æ«ÒÆ -2 Ê±·´¹ıÀ´
+			// æ¯”å¦‚åç§» +2 æ—¶ä»ç¬¬ä¸€æ®µçš„ç¬¬ 0 å¸§å’Œç¬¬äºŒæ®µçš„ç¬¬ 2 å¸§å¼€å§‹æ¯”ï¼Œåç§» -2 æ—¶åè¿‡æ¥
 			const auto firstStart = static_cast<std::size_t>(std::max<std::int64_t>(0, -offset));
 			const auto secondStart = static_cast<std::size_t>(std::max<std::int64_t>(0, offset));
-			// ÄÄÒ»±ßÏÈµ½Ä©Î²£¬ÖØµşÇø¼ä¾ÍÔÚÄÄÀï½áÊø
+			// å“ªä¸€è¾¹å…ˆåˆ°æœ«å°¾ï¼Œé‡å åŒºé—´å°±åœ¨å“ªé‡Œç»“æŸ
 			return {firstStart, secondStart, std::min(firstCount - firstStart, secondCount - secondStart)};
 		}
 
-		// °Ñ¶ÔÓ¦Ê±¶ÎÀïµÄÑù±¾ºÍÉùµÀÈ¡Æ½¾ù£¬±ä³ÉÍ¬Ò»µÍ²ÉÑùÂÊµÄµ¥ÉùµÀ
+		// æŠŠå¯¹åº”æ—¶æ®µé‡Œçš„æ ·æœ¬å’Œå£°é“å–å¹³å‡ï¼Œå˜æˆåŒä¸€ä½é‡‡æ ·ç‡çš„å•å£°é“
 		std::vector<float> makeAnalysisTrack(const AudioBuffer& audio, std::uint32_t rate) {
 			std::vector<float> track(frameCountAtRate(audio, rate));
 			std::size_t sampleIndex = 0;
@@ -94,7 +94,7 @@ namespace soundquilt {
 			return track;
 		}
 
-		// prefix[i] ¼ÇµÄÊÇÇ° i ¸ö²ÉÑùµãµÄºÍÓëÆ½·½ºÍ¡£ÇóÒ»¶ÎÇø¼äÊ±£¬ÓÃ½áÊøÎ»ÖÃµÄÖµ¼õÈ¥¿ªÊ¼Î»ÖÃµÄÖµ¡£
+		// prefix[i] è®°çš„æ˜¯å‰ i ä¸ªé‡‡æ ·ç‚¹çš„å’Œä¸å¹³æ–¹å’Œã€‚æ±‚ä¸€æ®µåŒºé—´æ—¶ï¼Œç”¨ç»“æŸä½ç½®çš„å€¼å‡å»å¼€å§‹ä½ç½®çš„å€¼ã€‚
 		std::vector<Moments> prefixMoments(const std::vector<float>& track) {
 			std::vector<Moments> result(track.size() + 1);
 			for (std::size_t i = 0; i < track.size(); i++) {
@@ -113,14 +113,14 @@ namespace soundquilt {
 
 		double normalizedCorrelation(Moments first, Moments second, double dot, std::size_t count) {
 			const auto n = static_cast<double>(count);
-			// ÏÈ¼õµô¾ùÖµµÄÓ°Ïì£¬ÔÙ³ıÒÔÁ½¶ÎµÄÄÜÁ¿³ß¶È£¬Â¼ÒôÒôÁ¿²»Í¬Ò²ÄÜ±È½Ï
+			// å…ˆå‡æ‰å‡å€¼çš„å½±å“ï¼Œå†é™¤ä»¥ä¸¤æ®µçš„èƒ½é‡å°ºåº¦ï¼Œå½•éŸ³éŸ³é‡ä¸åŒä¹Ÿèƒ½æ¯”è¾ƒ
 			const auto firstVariance = first.squares - first.sum * first.sum / n;
 			const auto secondVariance = second.squares - second.sum * second.sum / n;
-			// ÕâÁ½¸öÁ¿ÊÇÈ¥µô¾ùÖµÒÔºóµÄÆ½·½ºÍ¡£ÈÎÒ»¶Î¼¸ºõÃ»ÓĞÆğ·üÊ±£¬¾ÍÃ»ÓĞ×ã¹»µÄĞÅÏ¢ÅĞ¶ÏÆ«ÒÆ
+			// è¿™ä¸¤ä¸ªé‡æ˜¯å»æ‰å‡å€¼ä»¥åçš„å¹³æ–¹å’Œã€‚ä»»ä¸€æ®µå‡ ä¹æ²¡æœ‰èµ·ä¼æ—¶ï¼Œå°±æ²¡æœ‰è¶³å¤Ÿçš„ä¿¡æ¯åˆ¤æ–­åç§»
 			if (!(firstVariance > 1e-12 * n && secondVariance > 1e-12 * n)) {
 				return -1.0;
 			}
-			// dot ÊÇÁ½±ß¶ÔÓ¦µÄ²ÉÑùÖµÏà³ËÔÙÏà¼Ó¡£¹éÒ»»¯ºó£¬·ÖÊı½Ó½ü 1 ËµÃ÷²¨ĞÎÆğ·üºÜÏñ
+			// dot æ˜¯ä¸¤è¾¹å¯¹åº”çš„é‡‡æ ·å€¼ç›¸ä¹˜å†ç›¸åŠ ã€‚å½’ä¸€åŒ–åï¼Œåˆ†æ•°æ¥è¿‘ 1 è¯´æ˜æ³¢å½¢èµ·ä¼å¾ˆåƒ
 			const auto score = (dot - first.sum * second.sum / n) /
 				std::sqrt(firstVariance * secondVariance);
 			return std::isfinite(score) ? std::clamp(score, -1.0, 1.0) : -1.0;
@@ -129,31 +129,58 @@ namespace soundquilt {
 		using detail::Complex;
 		using detail::fft;
 
-		std::vector<Complex> crossProducts(const std::vector<float>& first, const std::vector<float>& second) {
+		std::vector<Complex> crossProducts(const std::vector<float>& first, const std::vector<float>& second,
+			bool phaseOnly = false) {
 			const auto requiredSize = first.size() + second.size() - 1;
 			if (requiredSize > std::bit_floor(std::vector<Complex>{}.max_size())) {
 				return {};
 			}
 
-			// ·­×ªµÚÒ»¶ÎÔÙ¾í»ı£¬½á¹ûÏÂ±ê first.size() - 1 + offset ¾ÍÊÇÕâ¸öÆ«ÒÆµÄ³Ë»ıºÍ
-			// Õâ¸ö FFT ÓÃ 2 µÄÃİ´Î×÷Îª³¤¶È£¬ËùÒÔ°ÑĞèÒªµÄ³¤¶ÈÏòÉÏ´ÕÆë£¬¿Õ³öÀ´µÄÎ»ÖÃ²¹Áã
+			// ç¿»è½¬ç¬¬ä¸€æ®µå†å·ç§¯ï¼Œç»“æœä¸‹æ ‡ first.size() - 1 + offset å°±æ˜¯è¿™ä¸ªåç§»çš„ä¹˜ç§¯å’Œ
+			// è¿™ä¸ª FFT ç”¨ 2 çš„å¹‚æ¬¡ä½œä¸ºé•¿åº¦ï¼Œæ‰€ä»¥æŠŠéœ€è¦çš„é•¿åº¦å‘ä¸Šå‡‘é½ï¼Œç©ºå‡ºæ¥çš„ä½ç½®è¡¥é›¶
 			const auto fftSize = std::bit_ceil(requiredSize);
 			std::vector<Complex> left(fftSize);
 			std::vector<Complex> right(fftSize);
 			std::copy(first.rbegin(), first.rend(), left.begin());
 			std::copy(second.begin(), second.end(), right.begin());
-			// Á½¶ÎÏÈ×ªµ½ÆµÓò£¬¶ÔÓ¦Î»ÖÃÏà³Ë£¬ÔÙ×ª»ØÈ¥£¬¾ÍÄÜÒ»´ÎµÃµ½ËùÓĞÆ«ÒÆµÄ³Ë»ıºÍ
+			// ä¸¤æ®µå…ˆè½¬åˆ°é¢‘åŸŸï¼Œå¯¹åº”ä½ç½®ç›¸ä¹˜ï¼Œå†è½¬å›å»ï¼Œå°±èƒ½ä¸€æ¬¡å¾—åˆ°æ‰€æœ‰åç§»çš„ä¹˜ç§¯å’Œ
 			fft(left, false);
 			fft(right, false);
 			for (std::size_t i = 0; i < fftSize; i++) {
 				left[i] *= right[i];
+				if (phaseOnly) {
+					left[i] /= std::max(1e-12, std::abs(left[i]));
+				}
 			}
 			fft(left, true);
 			return left;
 		}
 
+		// è¡¥å……å€™é€‰åªç”¨äºé•¿äº¤é›†ã€‚å‰Šæ³¢ä¼šä»¤æ•´æ®µèƒ½é‡å·®æ‚¬æ®Šï¼Œå…ˆç”¨ç›¸ä½å½’ä¸€åŒ–æ‰¾å³°ï¼Œ
+		// å†ç»åŸé‡‡æ ·ç‡çš„ç‹¬ç«‹çŸ­çª—æ ¸å®ï¼Œä¸å°†æ— æ¡ä»¶æœ€å¤§å€¼å½“ä½œå®šä½ç»“æœã€‚
+		std::optional<std::int64_t> phaseCandidate(const std::vector<float>& a,
+			const std::vector<float>& b, std::uint32_t rate, double limit) {
+			if (a.size() < rate || b.size() < rate) return std::nullopt;
+			const auto products = crossProducts(a, b, true);
+			if (products.empty()) return std::nullopt;
+			const auto begin = -offsetLimit(limit, rate, a.size() - rate);
+			const auto end = offsetLimit(limit, rate, b.size() - rate);
+			const auto peak = [&](std::int64_t offset) {
+				return products[static_cast<std::size_t>(static_cast<std::int64_t>(a.size() - 1) + offset)].real();
+			};
+			auto best = begin;
+			for (auto i = begin; i <= end; ++i) {
+				if (peak(i) > peak(best)) best = i;
+			}
+			if (peak(best) < 0.10) return std::nullopt;
+			for (auto i = begin; i <= end; ++i) {
+				if (std::abs(i - best) > rate / 100 && peak(i) >= 0.75 * peak(best)) return std::nullopt;
+			}
+			return best;
+		}
+
 		std::optional<std::int64_t> findCoarseOffset(const std::vector<float>& first,
-			const std::vector<float>& second, std::uint32_t rate, double maxSeconds) {
+			const std::vector<float>& second, std::uint32_t rate, double maxSeconds, bool& repeated) {
 			const auto minimum = minimumOverlapFrames(rate);
 			if (first.size() < minimum || second.size() < minimum) {
 				return std::nullopt;
@@ -165,10 +192,10 @@ namespace soundquilt {
 
 			const auto firstPrefix = prefixMoments(first);
 			const auto secondPrefix = prefixMoments(second);
-			// Õı¸ºÁ½±ß¶¼ÊÜ×î´óËÑË÷ÃëÊıÏŞÖÆ£¬Ò²¶¼ÒªÔ¤Áô minimum Ö¡À´±È½Ï
+			// æ­£è´Ÿä¸¤è¾¹éƒ½å—æœ€å¤§æœç´¢ç§’æ•°é™åˆ¶ï¼Œä¹Ÿéƒ½è¦é¢„ç•™ minimum å¸§æ¥æ¯”è¾ƒ
 			const auto earliest = -offsetLimit(maxSeconds, rate, first.size() - minimum);
 			const auto latest = offsetLimit(maxSeconds, rate, second.size() - minimum);
-			// ¾í»ı½á¹ûÓĞÒ»¸öÁãÆ«ÒÆµÄÎ»ÖÃ£¬¼ÓÉÏ´øÕı¸ººÅµÄ offset ¾ÍµÃµ½Êı×éÏÂ±ê
+			// å·ç§¯ç»“æœæœ‰ä¸€ä¸ªé›¶åç§»çš„ä½ç½®ï¼ŒåŠ ä¸Šå¸¦æ­£è´Ÿå·çš„ offset å°±å¾—åˆ°æ•°ç»„ä¸‹æ ‡
 			const auto zeroIndex = static_cast<std::int64_t>(first.size() - 1);
 			std::vector<double> scores;
 			scores.reserve(static_cast<std::size_t>(latest - earliest + 1));
@@ -187,15 +214,16 @@ namespace soundquilt {
 				}
 			}
 
-			// ´Ö²éµÄ·ÖÊıÌ«µÍ¾ÍÃ»ÓĞ¿É¹©Ï¸²éµÄºòÑ¡£¬×îÖÕµÄ½ÓÊÜÃÅ¼÷»áÔÚÏ¸²éÊ±ÔÙÅĞ¶Ï
+			// ç²—æŸ¥çš„åˆ†æ•°å¤ªä½å°±æ²¡æœ‰å¯ä¾›ç»†æŸ¥çš„å€™é€‰ï¼Œæœ€ç»ˆçš„æ¥å—é—¨æ§›ä¼šåœ¨ç»†æŸ¥æ—¶å†åˆ¤æ–­
 			if (bestScore < 0.25) {
 				return std::nullopt;
 			}
-			// Í¬Ò»¸ö·å¸½½üÔÊĞíÓĞÏàÁÚ¸ß·Ö£¬Àë¿ª·å»¹ÓĞÍ¬Ñù¸ßµÄ·ÖÊı£¬ËµÃ÷Æ«ÒÆÓĞÆçÒå
+			// åŒä¸€ä¸ªå³°é™„è¿‘å…è®¸æœ‰ç›¸é‚»é«˜åˆ†ï¼Œç¦»å¼€å³°è¿˜æœ‰åŒæ ·é«˜çš„åˆ†æ•°ï¼Œè¯´æ˜åç§»æœ‰æ­§ä¹‰
 			const auto peakNeighborhood = std::max<std::int64_t>(2, rate / 100);
 			for (auto offset = earliest; offset <= latest; offset++) {
 				if (std::abs(offset - bestOffset) > peakNeighborhood &&
 					scores[static_cast<std::size_t>(offset - earliest)] >= bestScore - 0.02) {
+					repeated = bestScore >= 0.85;
 					return std::nullopt;
 				}
 			}
@@ -203,7 +231,7 @@ namespace soundquilt {
 		}
 
 		double monoFrame(const AudioBuffer& audio, std::size_t frame) {
-			// AudioBuffer µÄÉùµÀÊÇ½»´í´æµÄ£¬³ËÉùµÀÊı²ÅÄÜÕÒµ½ÕâÒ»Ö¡µÄµÚÒ»¸ö²ÉÑùÖµ
+			// AudioBuffer çš„å£°é“æ˜¯äº¤é”™å­˜çš„ï¼Œä¹˜å£°é“æ•°æ‰èƒ½æ‰¾åˆ°è¿™ä¸€å¸§çš„ç¬¬ä¸€ä¸ªé‡‡æ ·å€¼
 			const auto start = frame * audio.channels;
 			double sum = 0.0;
 			for (std::uint16_t channel = 0; channel < audio.channels; channel++) {
@@ -217,8 +245,8 @@ namespace soundquilt {
 				return monoFrame(audio, frame);
 			}
 
-			// ±È½ÏÍø¸ñÂäÔÚÔ­Ê¼²ÉÑùµãÖĞ¼äÊ±£¬ÓÃ×óÓÒÁ½¸öµãËã²åÖµ
-			// Ô­Ê¼Î»ÖÃµÈÓÚ frame ³ËÔ­²ÉÑùÂÊÔÙ³ıÒÔ±È½Ï²ÉÑùÂÊ£¬ÕâÀï²ğ³öÕûÊıÏÂ±êºÍĞ¡Êı±ÈÀı
+			// æ¯”è¾ƒç½‘æ ¼è½åœ¨åŸå§‹é‡‡æ ·ç‚¹ä¸­é—´æ—¶ï¼Œç”¨å·¦å³ä¸¤ä¸ªç‚¹ç®—æ’å€¼
+			// åŸå§‹ä½ç½®ç­‰äº frame ä¹˜åŸé‡‡æ ·ç‡å†é™¤ä»¥æ¯”è¾ƒé‡‡æ ·ç‡ï¼Œè¿™é‡Œæ‹†å‡ºæ•´æ•°ä¸‹æ ‡å’Œå°æ•°æ¯”ä¾‹
 			const auto phase = std::uint64_t{frame % rate} * audio.sampleRate;
 			const auto sourceFrame = frame / rate * audio.sampleRate + static_cast<std::size_t>(phase / rate);
 			const auto fraction = static_cast<double>(phase % rate) / rate;
@@ -228,7 +256,7 @@ namespace soundquilt {
 		}
 
 		double fineScore(const AudioBuffer& first, const AudioBuffer& second, Overlap overlap, std::uint32_t rate) {
-			// ÔÚÕû¸öÖØµşÇø¼ä¾ùÔÈÈ¡µã£¬¿ØÖÆ³¤Â¼ÒôÃ¿´ÎÏ¸²éÓÃµÄµãÊı
+			// åœ¨æ•´ä¸ªé‡å åŒºé—´å‡åŒ€å–ç‚¹ï¼Œæ§åˆ¶é•¿å½•éŸ³æ¯æ¬¡ç»†æŸ¥ç”¨çš„ç‚¹æ•°
 			const auto stride = (overlap.count - 1) / 8192 + 1;
 			Moments firstMoments;
 			Moments secondMoments;
@@ -247,17 +275,133 @@ namespace soundquilt {
 			return normalizedCorrelation(firstMoments, secondMoments, dot, count);
 		}
 
+		struct Landmark {
+			double frame;
+			double lag;
+		};
+
+		// ç”¨åˆ†æ•£çš„ 0.4 ç§’çª—æ‰¾å±€éƒ¨æ—¶å·®ã€‚åªæœ‰å­¤ç«‹ä¸”æœ‰è¶³å¤Ÿèƒ½é‡çš„å³°æ‰èƒ½ä½œä¸ºé”šç‚¹ã€‚
+		std::optional<std::int64_t> localPeak(const std::vector<float>& a, const std::vector<float>& b,
+			std::uint32_t rate, double threshold) {
+			if (b.size() < a.size()) return std::nullopt;
+			const auto energy = prefixMoments(a).back();
+			if (energy.squares < a.size() * 1e-5) return std::nullopt;
+			const auto product = crossProducts(a, b);
+			if (product.empty()) return std::nullopt;
+			const auto prefix = prefixMoments(b);
+			std::vector<double> scores(b.size() - a.size() + 1);
+			std::size_t best = 0;
+			for (std::size_t k = 0; k < scores.size(); ++k) {
+				const auto m = rangeMoments(prefix, k, a.size());
+				scores[k] = m.squares < a.size() * 1e-5 ? -1. :
+					normalizedCorrelation(energy, m, product[k + a.size() - 1].real(), a.size());
+				if (scores[k] > scores[best]) best = k;
+			}
+			if (scores[best] < threshold) return std::nullopt;
+			for (std::size_t k = 0; k < scores.size(); ++k) {
+				if (std::abs(static_cast<double>(k) - best) > rate / 100 &&
+					scores[k] > scores[best] - 0.06) return std::nullopt;
+			}
+			return static_cast<std::int64_t>(best);
+		}
+
+		// ä¸¤å°å½•éŸ³æœºæ ‡ç§°é‡‡æ ·ç‡ç›¸åŒï¼Œå®é™…é‡‡æ ·é€Ÿåº¦ä¹Ÿå¯èƒ½ç•¥æœ‰ä¸åŒã€‚å…ˆåˆ†çª—
+		// åŒ¹é…ï¼Œå†ä»¥ç›¸è·è¶³å¤Ÿè¿œçš„ä¸¤ä¸ªé”šç‚¹æå‡ºç›´çº¿ï¼Œç”¨ä¸€è‡´çš„é”šç‚¹é‡æ–°æ‹Ÿåˆã€‚
+		std::optional<TimeOffset> estimateDrift(const AudioBuffer& a, const AudioBuffer& b,
+			const std::vector<float>& x, const std::vector<float>& y, double limit, std::uint32_t rate) {
+			constexpr auto coarse = coarseSampleRate;
+			constexpr auto span = coarse * 2 / 5;
+			constexpr auto maxSlope = 0.0003;
+			if (limit <= 0 || rate < 8000 || std::min(x.size(), y.size()) < 12 * coarse) return std::nullopt;
+			const auto n = static_cast<std::int64_t>(x.size());
+			const auto m = static_cast<std::int64_t>(y.size());
+			const auto search = offsetLimit(std::min(limit, 30.0), coarse, std::max(n, m));
+			std::vector<Landmark> points;
+			// å„é”šç‚¹ä»…ä½¿ç”¨å±€éƒ¨æœç´¢åŒºï¼Œé¿å…æ„å»ºæ•´æ®µå½•éŸ³çš„é«˜é‡‡æ ·ç‡äº’ç›¸å…³æ•°ç»„ã€‚
+			const auto fineSpan = rate * 2 / 5;
+			const auto fineRadius = static_cast<std::int64_t>(rate / 500);
+			const auto fineCount = static_cast<std::int64_t>(frameCountAtRate(b, rate));
+			const auto samples = [&](const AudioBuffer& audio, std::int64_t start, std::size_t count) {
+				std::vector<float> z(count);
+				for (std::size_t i = 0; i < count; ++i)
+					z[i] = static_cast<float>(sampleAt(audio, static_cast<std::size_t>(start) + i, rate));
+				return z;
+			};
+			const auto stop = std::min(n, m + search) - span;
+			for (int i = 0; i < 16; ++i) {
+				const auto start = stop * (2 * i + 1) / 32;
+				const auto bound = search + static_cast<std::int64_t>(start * maxSlope) + 1;
+				const auto left = std::max<std::int64_t>(0, start - bound);
+				const auto right = std::min<std::int64_t>(m, start + span + bound);
+				if (right - left < span) continue;
+				const auto coarseLag = localPeak({x.begin() + start, x.begin() + start + span},
+					{y.begin() + left, y.begin() + right}, coarse, 0.58);
+				if (!coarseLag) continue;
+				const auto f = start * rate / coarse;
+				const auto predicted = (left + *coarseLag) * rate / coarse;
+				const auto lo = std::max<std::int64_t>(0, predicted - fineRadius);
+				const auto hi = std::min(fineCount, predicted + fineSpan + fineRadius);
+				if (hi - lo < fineSpan) continue;
+				const auto fine = localPeak(samples(a, f, fineSpan), samples(b, lo, hi - lo), rate, 0.58);
+				if (fine) points.push_back({f + fineSpan * 0.5, static_cast<double>(lo + *fine - f)});
+			}
+			if (points.size() < 5) return std::nullopt;
+			const double tolerance = std::max(1.5, rate * 0.00009);
+			const double minSpan = std::min(n, m) * (0.4 * rate / coarse);
+			std::vector<Landmark> best;
+			for (auto p : points) for (auto q : points) {
+				if (q.frame - p.frame < minSpan) continue;
+				const auto slope = (q.lag - p.lag) / (q.frame - p.frame);
+				if (std::abs(slope) > maxSlope) continue;
+				std::vector<Landmark> inliers;
+				for (auto r : points) {
+					if (std::abs(r.lag - p.lag - slope * (r.frame - p.frame)) <= tolerance)
+						inliers.push_back(r);
+				}
+				if (inliers.size() > best.size()) best = std::move(inliers);
+			}
+			if (best.size() < 5 || best.size() * 3 < points.size() * 2) return std::nullopt;
+			double sx = 0., sy = 0., xx = 0., xy = 0.;
+			for (auto p : best) {
+				sx += p.frame; sy += p.lag; xx += p.frame * p.frame; xy += p.frame * p.lag;
+			}
+			const auto slope = (xy - sx * sy / best.size()) / (xx - sx * sx / best.size());
+			const auto intercept = std::llround((sy - slope * sx) / best.size());
+			if (std::abs(slope) > maxSlope || std::abs(slope) * (best.back().frame - best.front().frame) < 2.5 ||
+				std::abs(intercept) > limit * rate) return std::nullopt;
+			// åœ¨æ•´æ®µä¸Šé‡æ–°å–ç‚¹éªŒè¯ï¼Œé¿å…åªä¾èµ–å‚ä¸æ‹Ÿåˆçš„å±€éƒ¨æ ·æœ¬ã€‚
+			const auto count = frameCountAtRate(a, rate);
+			Moments u, v;
+			double dot = 0.;
+			std::size_t used = 0;
+			for (std::size_t j = 0; j < count; j += count / 16384 + 1) {
+				const double position = intercept + (1. + slope) * j;
+				if (position < 0. || position >= fineCount - 1) continue;
+				const auto k = static_cast<std::size_t>(position);
+				const auto l = sampleAt(a, j, rate);
+				const auto r = std::lerp(sampleAt(b, k, rate), sampleAt(b, k + 1, rate), position - k);
+				u.sum += l; u.squares += l * l; v.sum += r; v.squares += r * r;
+				dot += l * r; ++used;
+			}
+			if (used < 256) return std::nullopt;
+			const auto score = normalizedCorrelation(u, v, dot, used);
+			if (score < minimumCorrelation) return std::nullopt;
+			const auto end = std::min(static_cast<double>(count), (fineCount - intercept) / (1. + slope));
+			const auto begin = std::max(0., -intercept / (1. + slope));
+			return TimeOffset{intercept, rate, score, (end - begin) / rate, best.size(), slope * 1e6};
+		}
+
 		std::optional<TimeOffset> confirmWindowOffset(const AudioBuffer& first, const AudioBuffer& second,
-			std::uint32_t rate, std::int64_t center, double maxSeconds) {
+			std::uint32_t rate, std::int64_t center, double maxSeconds, bool phaseHint = false) {
 			const auto firstCount = frameCountAtRate(first, rate);
 			const auto secondCount = frameCountAtRate(second, rate);
-			const auto windowSize = std::max<std::size_t>(16, rate / 2);
+			const auto windowSize = std::max<std::size_t>(16, rate / (phaseHint ? 4 : 2));
 			if (firstCount < 2 * windowSize || secondCount < 2 * windowSize) {
 				return std::nullopt;
 			}
 
-			// ÔÚ´Ö²é½á¹ûÇ°ºóÎåºÁÃëÏ¸²é£¬ËùÓĞ¶Ì´°ÑØÓÃÍ¬Ò»×éºòÑ¡Æ«ÒÆ
-			const auto radius = std::max<std::int64_t>(2, rate / 200);
+			// åœ¨ç²—æŸ¥ç»“æœå‰åäº”æ¯«ç§’ç»†æŸ¥ï¼Œæ‰€æœ‰çŸ­çª—æ²¿ç”¨åŒä¸€ç»„å€™é€‰åç§»
+			const auto radius = std::max<std::int64_t>(2, rate / (phaseHint ? 1000 : 200));
 			const auto earliest = std::max(center - radius, -offsetLimit(maxSeconds, rate, firstCount - windowSize));
 			const auto latest = std::min(center + radius, offsetLimit(maxSeconds, rate, secondCount - windowSize));
 			if (earliest > latest) {
@@ -270,13 +414,13 @@ namespace soundquilt {
 				return std::nullopt;
 			}
 			const auto length = static_cast<std::size_t>(firstEnd - firstStart);
-			const auto windows = std::min<std::size_t>(8, length / windowSize);
+			const auto windows = std::min<std::size_t>(phaseHint ? 12 : 8, length / windowSize);
 			const auto span = static_cast<std::size_t>(latest - earliest);
 			std::vector<float> left(windowSize);
 			std::vector<float> right(windowSize + span);
 			std::vector<std::int64_t> matches;
 
-			// ÖÁ¶àÈ¡°Ë¸ö»¥²»ÖØµşµÄ°ëÃë´°£¬Ã¿¸öÓĞÉù´°Ö»±£ÁôÒ»¸ö×îÇ¿Æ«ÒÆ
+			// ç›¸ä½å³°å€™é€‰ç”¨è‡³å¤šåäºŒä¸ª 250 ms çŸ­çª—ï¼Œæ™®é€šå€™é€‰ç”¨è‡³å¤šå…«ä¸ªåŠç§’çª—ã€‚
 			for (std::size_t window = 0; window < windows; window++) {
 				const auto start = firstStart +
 					static_cast<std::int64_t>((length - windowSize) * window / (windows - 1));
@@ -315,7 +459,7 @@ namespace soundquilt {
 				}
 			}
 
-			// Á½¸ö´°ÒÔÉÏÒª°ÑÆ«ÒÆ¶¨Î»ÔÚ°ëºÁÃëÒÔÄÚ£¬Æ±ÊıÏàÍ¬µÄÁ½¸ö¶ÀÁ¢·åÈÔ°´ÎŞ·¨È·ÈÏ´¦Àí
+			// ä¸¤ä¸ªçª—ä»¥ä¸Šè¦æŠŠåç§»å®šä½åœ¨åŠæ¯«ç§’ä»¥å†…ï¼Œç¥¨æ•°ç›¸åŒçš„ä¸¤ä¸ªç‹¬ç«‹å³°ä»æŒ‰æ— æ³•ç¡®è®¤å¤„ç†
 			std::ranges::sort(matches);
 			const auto agreement = std::max<std::int64_t>(2, rate / 2000);
 			std::size_t bestStart = 0;
@@ -335,7 +479,7 @@ namespace soundquilt {
 					ambiguous = true;
 				}
 			}
-			if (bestCount < 2 || ambiguous) {
+			if (bestCount < (phaseHint ? 3u : 2u) || ambiguous) {
 				return std::nullopt;
 			}
 			const auto offset = matches[bestStart + bestCount / 2];
@@ -356,29 +500,44 @@ namespace soundquilt {
 			return std::nullopt;
 		}
 
-		// ÏÈÓÃÁ½¶Î¶¼ÄÜÌá¹©µÄµÍ²ÉÑùÂÊ×ö´Ö²é£¬µÃµ½µÄÊÇµÍ²ÉÑùÂÊÏÂµÄÆ«ÒÆÖ¡Êı
+		// å…ˆç”¨ä¸¤æ®µéƒ½èƒ½æä¾›çš„ä½é‡‡æ ·ç‡åšç²—æŸ¥ï¼Œå¾—åˆ°çš„æ˜¯ä½é‡‡æ ·ç‡ä¸‹çš„åç§»å¸§æ•°
 		const auto coarseRate = std::min({first.sampleRate, second.sampleRate, coarseSampleRate});
-		const auto coarseOffset = findCoarseOffset(makeAnalysisTrack(first, coarseRate),
-			makeAnalysisTrack(second, coarseRate), coarseRate, maxOffsetSeconds);
+		const auto a = makeAnalysisTrack(first, coarseRate);
+		const auto b = makeAnalysisTrack(second, coarseRate);
+		const auto rate = std::min({first.sampleRate, second.sampleRate, maxFineSampleRate});
+		if (auto drift = estimateDrift(first, second, a, b, maxOffsetSeconds, rate)) return drift;
+		bool repeated = false;
+		const auto coarseOffset = findCoarseOffset(a, b, coarseRate, maxOffsetSeconds, repeated);
+		if (repeated) return std::nullopt;
+		const auto fallback = [&]() -> std::optional<TimeOffset> {
+			if (const auto alt = phaseCandidate(a, b, coarseRate, maxOffsetSeconds)) {
+				const auto pos = std::llround(static_cast<double>(*alt) * rate / coarseRate);
+				return confirmWindowOffset(first, second, rate, pos, maxOffsetSeconds, true);
+			}
+			return std::nullopt;
+		};
+		const auto shared = coarseOffset ? overlapAt(a.size(), b.size(), *coarseOffset).count : 0;
+		if (!coarseOffset || shared < std::min(a.size(), b.size()) / 2) {
+			if (const auto match = fallback(); match && match->overlapSeconds * coarseRate > shared) return match;
+		}
 		if (!coarseOffset) {
 			return std::nullopt;
 		}
 
-		// °Ñ´Ö²é·å»»Ëãµ½½ÏÃÜµÄÊ±¼äÍø¸ñ£¬ÔÚËüÁ½±ß¸÷Ò»¸ö´Ö²ÉÑùµãµÄ·¶Î§ÄÚÏ¸²é
-		const auto rate = std::min({first.sampleRate, second.sampleRate, maxFineSampleRate});
+		// æŠŠç²—æŸ¥å³°æ¢ç®—åˆ°è¾ƒå¯†çš„æ—¶é—´ç½‘æ ¼ï¼Œåœ¨å®ƒä¸¤è¾¹å„ä¸€ä¸ªç²—é‡‡æ ·ç‚¹çš„èŒƒå›´å†…ç»†æŸ¥
 		const auto firstCount = frameCountAtRate(first, rate);
 		const auto secondCount = frameCountAtRate(second, rate);
 		const auto minimum = minimumOverlapFrames(rate);
 		if (firstCount < minimum || secondCount < minimum) {
 			return std::nullopt;
 		}
-		// Í¬Ò»¸öÊ±¼ä²îÓÃ²»Í¬²ÉÑùÂÊ±íÊ¾£¬Ö¡Êı»á±ä¡£±ÈÈç 2000 Hz ÏÂµÄ 200 Ö¡£¬»»µ½ 44100 Hz ¾ÍÊÇ 4410 Ö¡
+		// åŒä¸€ä¸ªæ—¶é—´å·®ç”¨ä¸åŒé‡‡æ ·ç‡è¡¨ç¤ºï¼Œå¸§æ•°ä¼šå˜ã€‚æ¯”å¦‚ 2000 Hz ä¸‹çš„ 200 å¸§ï¼Œæ¢åˆ° 44100 Hz å°±æ˜¯ 4410 å¸§
 		const auto center = static_cast<std::int64_t>(std::llround(static_cast<double>(*coarseOffset) * rate / coarseRate));
 		const auto radius = std::int64_t{rate / coarseRate} + 1;
 		const auto earliest = std::max(center - radius, -offsetLimit(maxOffsetSeconds, rate, firstCount - minimum));
 		const auto latest = std::min(center + radius, offsetLimit(maxOffsetSeconds, rate, secondCount - minimum));
 
-		// ´Ó´Ö²é·å¸½½üÖğ¸öÊÔÆ«ÒÆ£¬¼ÇÏÂµÃ·Ö×î¸ßµÄÖ¡Êı¼°Æä¶ÔÓ¦µÄÖØµşÊ±³¤
+		// ä»ç²—æŸ¥å³°é™„è¿‘é€ä¸ªè¯•åç§»ï¼Œè®°ä¸‹å¾—åˆ†æœ€é«˜çš„å¸§æ•°åŠå…¶å¯¹åº”çš„é‡å æ—¶é•¿
 		TimeOffset best{0, rate, -1.0, 0.0};
 		for (auto offset = earliest; offset <= latest; offset++) {
 			const auto overlap = overlapAt(firstCount, secondCount, offset);
@@ -388,7 +547,9 @@ namespace soundquilt {
 			}
 		}
 		if (best.correlation < minimumCorrelation) {
-			return confirmWindowOffset(first, second, rate, center, maxOffsetSeconds);
+			const auto confirmation = confirmWindowOffset(first, second, rate, center, maxOffsetSeconds);
+			if (confirmation || shared < std::min(a.size(), b.size()) / 2) return confirmation;
+			return fallback();
 		}
 		return best;
 	}

@@ -1,4 +1,5 @@
-﻿#include "main_window.hpp"
+#include "main_window.hpp"
+#include "../cli/timeline.hpp"
 
 #include "soundquilt/audio/wav_writer.hpp"
 #include "soundquilt/version.hpp"
@@ -11,6 +12,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QHash>
 #include <QLabel>
 #include <QMediaPlayer>
 #include <QProgressBar>
@@ -19,9 +21,8 @@
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
-#include <QStringConverter>
 #include <QTableWidget>
-#include <QTextStream>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -30,6 +31,7 @@
 #include <cmath>
 #include <exception>
 #include <limits>
+#include <sstream>
 #include <utility>
 
 namespace soundquilt::desktop {
@@ -57,7 +59,10 @@ namespace soundquilt::desktop {
 		layout->setSpacing(10);
 		auto* heading = new QLabel(QStringLiteral("SoundQuilt  声织"), content);
 		heading->setObjectName(QStringLiteral("heading"));
-		layout->addWidget(heading);
+		auto* titleRow = new QHBoxLayout;
+		titleRow->addWidget(heading);
+		titleRow->addStretch();
+		layout->addLayout(titleRow);
 
 		const auto button = [this, content](QHBoxLayout* row, const QString& text, const char* name, auto action) {
 			auto* control = new QPushButton(text, content);
@@ -66,6 +71,8 @@ namespace soundquilt::desktop {
 			row->addWidget(control);
 			return control;
 		};
+		restore_ = button(titleRow, QStringLiteral("恢复整轨"), "restoreWholeTracks", [this] { restoreWholeTracks(); });
+		restore_->setToolTip(QStringLiteral("撤销裁切和时钟校正，按当前列表完整排列所有录音，可双击起点再调整"));
 		auto* tools = new QHBoxLayout;
 		layout->addLayout(tools);
 		import_ = button(tools, QStringLiteral("导入录音"), "import", [this] {
@@ -114,12 +121,13 @@ namespace soundquilt::desktop {
 		auto* scroll = new QScrollArea(splitter);
 		scroll->setWidgetResizable(true);
 		waveform_ = new WaveformWidget;
-		waveform_->setTimeline(tracks_, starts_);
+		waveform_->setTimeline(tracks_, plan_.starts);
 		scroll->setWidget(waveform_);
-		sectionsTable_ = new QTableWidget(0, 3, splitter);
+		sectionsTable_ = new QTableWidget(0, 5, splitter);
 		sectionsTable_->setObjectName(QStringLiteral("sections"));
 		sectionsTable_->setHorizontalHeaderLabels({
-			QStringLiteral("成品起点 (秒)"), QStringLiteral("成品终点 (秒)"), QStringLiteral("选用录音"),
+			QStringLiteral("成品起点 (秒)"), QStringLiteral("成品终点 (秒)"), QStringLiteral("主要来源"),
+			QStringLiteral("原轨入点 (秒)"), QStringLiteral("原轨出点 (秒)"),
 		});
 		sectionsTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
 		sectionsTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
@@ -190,7 +198,7 @@ namespace soundquilt::desktop {
 			}
 			// 播放器给的是文件内的毫秒数，加上这份文件的起始秒数才是时间轴上的位置
 			waveform_->setPlayhead(player_->source().isEmpty()
-				? std::nullopt : std::optional{playerOrigin_ + position / 1000.0});
+				? std::nullopt : std::optional{playerOrigin_ + position / (1000.0 * playerRate_)});
 		});
 		connect(seek_, &QSlider::sliderMoved, this, [this](int position) { player_->setPosition(position); });
 		connect(player_, &QMediaPlayer::playbackStateChanged, this, [this] { refreshActions(); });
@@ -225,7 +233,7 @@ namespace soundquilt::desktop {
 	}
 
 	void MainWindow::closeEvent(QCloseEvent* event) {
-		if (busy_) {
+		if (busy()) {
 			status_->setText(QStringLiteral("后台任务仍在运行，完成后可以关闭窗口"));
 			event->ignore();
 			return;
@@ -266,59 +274,65 @@ namespace soundquilt::desktop {
 			if (!imported->empty()) {
 				audio_->reserve(audio_->size() + imported->size());
 				tracks_.reserve(tracks_.size() + imported->size());
-				starts_.reserve(starts_.size() + imported->size());
-				if (!ranges_.empty()) {
-					ranges_.reserve(ranges_.size() + imported->size());
-				}
 				invalidateResult();
 				for (auto& recording : *imported) {
-					starts_.push_back(tracks_.empty() ? std::optional{0.0} : std::nullopt);
-					if (!ranges_.empty()) {
-						ranges_.push_back({0, recording.audio.frameCount()});
-					}
 					tracks_.push_back(std::move(recording.view));
 					audio_->push_back(std::move(recording.audio));
 				}
-				rebuildTrackTable();
+				plan_.append(*audio_);
+				listChanged(completed.status);
+				return;
 			}
-		} else if (auto* positions = std::get_if<Positions>(&completed.value)) {
-			invalidateResult();
-			ranges_.clear();
-			for (std::size_t index = 0; index < positions->size(); index++) {
-				// 只更新这次成功匹配的轨道，没匹配上的保留原位置
-				if ((*positions)[index]) {
-					starts_[index] = (*positions)[index];
+		} else if (auto* plan = std::get_if<AlignmentPlan>(&completed.value)) {
+			if (canUseAlignment(*plan, plan_.starts, plan_.ranges)) {
+				invalidateResult();
+				plan_.align(std::move(*plan));
+				if (std::ranges::any_of(plan_.starts, [](const auto& start) { return !start; })) {
+					completed.status += QStringLiteral("，请双击未定位的轨道起点进行手动定位");
 				}
+				if (std::ranges::any_of(plan_.driftPpm, [](double ppm) { return ppm != 0.0; })) {
+					completed.status += QStringLiteral("，已校正时钟偏差");
+				}
+				rebuildTrackTable();
+			} else {
+				completed.status += QStringLiteral("，定位不完整，已保留原方案。可选择“恢复整轨”后手动调整");
 			}
-			rebuildTrackTable();
 		} else if (auto* plan = std::get_if<OrderedStitchPlan>(&completed.value)) {
 			invalidateResult();
-			starts_.assign(plan->startSeconds.begin(), plan->startSeconds.end());
-			ranges_ = std::move(plan->ranges);
+			if (plan_.pending()) {
+				completed.status = rejoinReason_ + QStringLiteral("。") + completed.status;
+				if (plan_.hasPins()) {
+					completed.status += QStringLiteral("。手动起点已保留，请回听。可点“按顺序接续”重新定位全部录音");
+				}
+			}
+			plan_.join(std::move(*plan));
 			rebuildTrackTable();
 		} else if (auto* render = std::get_if<Rendered>(&completed.value)) {
 			invalidateResult();
 			rendered_ = std::move(*render);
 			waveform_->setResult(rendered_.result.get(), &rendered_.peaks);
 			rebuildSections();
+		} else if (plan_.pending()) {
+			plan_.cancelRejoin();
+			completed.status += QStringLiteral("。原裁切已清除，请重新接续或选择“恢复整轨”");
+			rebuildTrackTable();
 		}
 		status_->setText(completed.status);
 		refreshActions();
 	}
 
 	void MainWindow::refreshActions() {
-		const auto enabled = !busy_;
+		const auto enabled = !busy();
 		const auto row = tracksTable_->currentRow();
 		const auto selected = row >= 0;
-		const auto ready = tracks_.size() >= 2 &&
-			std::ranges::all_of(starts_, [](const auto& start) { return start.has_value(); });
 		import_->setEnabled(enabled);
-		remove_->setEnabled(enabled && selected);
-		moveUp_->setEnabled(enabled && row > 0);
-		moveDown_->setEnabled(enabled && selected && row + 1 < tracksTable_->rowCount());
+		remove_->setEnabled(!busy_ && selected);
+		moveUp_->setEnabled(!busy_ && row > 0);
+		moveDown_->setEnabled(!busy_ && selected && row + 1 < tracksTable_->rowCount());
 		order_->setEnabled(enabled && tracks_.size() >= 2);
+		restore_->setEnabled(enabled && !tracks_.empty());
 		align_->setEnabled(enabled && tracks_.size() >= 2);
-		render_->setEnabled(enabled && ready);
+		render_->setEnabled(enabled && plan_.ready());
 		tracksTable_->setEnabled(enabled);
 		search_->setEnabled(enabled);
 		playTrack_->setEnabled(enabled && selected);
@@ -333,14 +347,22 @@ namespace soundquilt::desktop {
 		const QSignalBlocker locked(tracksTable_);
 		const int selected = tracksTable_->currentRow();
 		tracksTable_->setRowCount(static_cast<int>(tracks_.size()));
+		QHash<QString, int> names;
+		for (const auto& track : tracks_) {
+			++names[QFileInfo(track.file).fileName().toCaseFolded()];
+		}
 		for (int row = 0; row < tracksTable_->rowCount(); row++) {
 			const auto index = static_cast<std::size_t>(row);
-			const auto& view = tracks_[index];
-			auto* name = labelItem(QFileInfo(view.file).fileName());
+			auto& view = tracks_[index];
+			view.driftPpm = plan_.driftPpm[index];
+			const auto base = QFileInfo(view.file).fileName();
+			view.displayName = names.value(base.toCaseFolded()) > 1
+				? QStringLiteral("[%1] ").arg(row + 1) + base : base;
+			auto* name = labelItem(view.displayName);
 			name->setToolTip(view.file);
-			if (!ranges_.empty()) {
+			if (!plan_.ranges.empty()) {
 				const auto& audio = (*audio_)[index];
-				const auto range = ranges_[index];
+				const auto range = plan_.ranges[index];
 				if (range.firstFrame != 0 || range.endFrame != audio.frameCount()) {
 					name->setToolTip(view.file + QStringLiteral("\n成品使用原录音的 %1 到 %2 秒")
 						.arg(static_cast<double>(range.firstFrame) / audio.sampleRate, 0, 'f', 3)
@@ -349,8 +371,9 @@ namespace soundquilt::desktop {
 			}
 			tracksTable_->setItem(row, 0, name);
 			tracksTable_->setItem(row, 1, labelItem(QString::number(view.duration, 'f', 3)));
-			auto* start = new QTableWidgetItem(starts_[index] ? seconds(*starts_[index]) : QStringLiteral("未定位"));
-			start->setToolTip(QStringLiteral("输入相对第一轨的秒数，也可以留空"));
+			auto* start = new QTableWidgetItem(plan_.starts[index] ? seconds(*plan_.starts[index]) : QStringLiteral("未定位"));
+			start->setToolTip(QStringLiteral("输入公共时间轴上的起点秒数，也可以留空。时钟偏差 %1 ppm")
+				.arg(view.driftPpm, 0, 'f', 2));
 			tracksTable_->setItem(row, 2, start);
 			tracksTable_->setItem(row, 3, labelItem(QString::number(view.meanScore, 'f', 1)));
 			tracksTable_->setItem(row, 4, labelItem(QString::number(view.flaggedSegments)));
@@ -358,12 +381,12 @@ namespace soundquilt::desktop {
 		if (!tracks_.empty()) {
 			tracksTable_->selectRow(std::clamp(selected, 0, tracksTable_->rowCount() - 1));
 		}
-		waveform_->setTimeline(tracks_, starts_);
+		waveform_->setTimeline(tracks_, plan_.starts);
 		refreshActions();
 	}
 
 	QString MainWindow::sourceName(std::optional<std::size_t> source) const {
-		return source ? QFileInfo(tracks_[*source].file).fileName() : QStringLiteral("缺失");
+		return source ? tracks_[*source].displayName : QStringLiteral("缺失");
 	}
 
 	void MainWindow::rebuildSections() {
@@ -381,13 +404,17 @@ namespace soundquilt::desktop {
 			auto* source = labelItem(sourceName(part.source));
 			if (!part.source) {
 				source->setForeground(QColor("#ec937d"));
+			} else {
+				source->setToolTip(tracks_[*part.source].file);
 			}
 			sectionsTable_->setItem(row, 2, source);
+			sectionsTable_->setItem(row, 3, labelItem(part.source ? seconds(part.sourceStartSeconds) : QString{}));
+			sectionsTable_->setItem(row, 4, labelItem(part.source ? seconds(part.sourceEndSeconds) : QString{}));
 		}
 	}
 
 	void MainWindow::editStart(QTableWidgetItem* item) {
-		if (!item || item->column() != 2 || busy_) {
+		if (!item || item->column() != 2 || busy()) {
 			return;
 		}
 		const auto index = static_cast<std::size_t>(item->row());
@@ -396,19 +423,30 @@ namespace soundquilt::desktop {
 		const auto start = text.toDouble(&okay);
 		const QSignalBlocker locked(tracksTable_);
 		if (text.isEmpty() || text == QStringLiteral("未定位")) {
-			starts_[index].reset();
+			plan_.editStart(index, std::nullopt);
 		} else if (okay && std::isfinite(start) && std::abs(start) <= 86400.0) {
-			starts_[index] = start;
+			plan_.editStart(index, start);
 		} else {
-			item->setText(starts_[index] ? seconds(*starts_[index]) : QStringLiteral("未定位"));
+			item->setText(plan_.starts[index] ? seconds(*plan_.starts[index]) : QStringLiteral("未定位"));
 			status_->setText(QStringLiteral("请输入正负一天内的秒数"));
 			return;
 		}
-		item->setText(starts_[index] ? seconds(*starts_[index]) : QStringLiteral("未定位"));
+		item->setText(plan_.starts[index] ? seconds(*plan_.starts[index]) : QStringLiteral("未定位"));
 		invalidateResult();
-		waveform_->setTimeline(tracks_, starts_);
-		status_->setText(QStringLiteral("已更新轨道起点"));
+		waveform_->setTimeline(tracks_, plan_.starts);
+		status_->setText(plan_.ranges.empty() ? QStringLiteral("已更新轨道起点")
+			: QStringLiteral("已更新起点并保留现有裁切。要撤销裁切，请选择“恢复整轨”"));
 		refreshActions();
+	}
+
+	void MainWindow::restoreWholeTracks() {
+		if (busy() || tracks_.empty()) {
+			return;
+		}
+		invalidateResult();
+		plan_.restore(*audio_);
+		rebuildTrackTable();
+		status_->setText(QStringLiteral("已按当前顺序恢复全部原声。双击起点可手动调整"));
 	}
 
 	void MainWindow::removeSelected() {
@@ -419,12 +457,8 @@ namespace soundquilt::desktop {
 		invalidateResult();
 		audio_->erase(audio_->begin() + row);
 		tracks_.erase(tracks_.begin() + row);
-		starts_.erase(starts_.begin() + row);
-		if (!ranges_.empty()) {
-			ranges_.erase(ranges_.begin() + row);
-		}
-		rebuildTrackTable();
-		status_->setText(QStringLiteral("已移除所选轨道"));
+		plan_.erase(row, *audio_);
+		listChanged(QStringLiteral("已移除所选轨道"));
 	}
 
 	void MainWindow::moveSelected(int offset) {
@@ -436,14 +470,21 @@ namespace soundquilt::desktop {
 		invalidateResult();
 		std::swap((*audio_)[row], (*audio_)[next]);
 		std::swap(tracks_[row], tracks_[next]);
-		std::swap(starts_[row], starts_[next]);
-		if (!ranges_.empty()) {
-			std::swap(ranges_[row], ranges_[next]);
-		}
+		plan_.swapRows(row, next, *audio_);
 		tracksTable_->setCurrentCell(next, 0);
+		listChanged(QStringLiteral("已调整轨道顺序"));
+	}
+
+	void MainWindow::listChanged(const QString& status) {
 		rebuildTrackTable();
-		status_->setText(QStringLiteral("已调整轨道顺序"));
-		refreshActions();
+		status_->setText(status);
+		if (!plan_.pending()) return;
+		rejoinReason_ = status;
+		// Apply consecutive list edits to the latest order, then run the normal
+		// worker outside the import completion callback. Old cuts are gone.
+		QTimer::singleShot(0, this, [this] {
+			if (plan_.pending() && !busy_) joinInOrder();
+		});
 	}
 
 	// 轨道或位置改动后，上一版拼接已经对不上当前时间轴，先停播再清掉预览
@@ -461,6 +502,7 @@ namespace soundquilt::desktop {
 	}
 
 	void MainWindow::importFiles(const QStringList& files) {
+		if (busy()) return;
 		QStringList paths;
 		for (const auto& file : files) {
 			const auto path = QFileInfo(file).absoluteFilePath();
@@ -496,20 +538,17 @@ namespace soundquilt::desktop {
 	}
 
 	void MainWindow::autoAlign() {
-		if (tracks_.size() < 2) {
+		if (busy() || tracks_.size() < 2) {
 			return;
 		}
 		const auto audio = std::shared_ptr<const std::vector<AudioBuffer>>(audio_);
 		const auto range = search_->value();
 		startTask(QStringLiteral("正在搜索录音之间的共同波形"), 0,
 			[audio, range](QPromise<TaskResult>&) {
-				auto positions = alignRecordings(*audio, range);
-				const auto found = std::ranges::count_if(positions, [](const auto& start) { return start.has_value(); });
-				auto status = QStringLiteral("已定位 %1/%2 轨").arg(found).arg(positions.size());
-				if (static_cast<std::size_t>(found) < positions.size()) {
-					status += QStringLiteral("，未匹配的轨道保留原位置，也可手动修改");
-				}
-				return TaskResult{status, std::move(positions)};
+				auto plan = planAlignment(*audio, range);
+				const auto found = std::ranges::count_if(plan.positions, [](const auto& start) { return start.has_value(); });
+				const auto status = QStringLiteral("已定位 %1/%2 轨").arg(found).arg(plan.positions.size());
+				return TaskResult{status, std::move(plan)};
 			});
 	}
 
@@ -525,26 +564,29 @@ namespace soundquilt::desktop {
 					return TaskResult{QStringLiteral("接续失败，请检查输入录音")};
 				}
 				const auto remaining = audio->size() - 1 - plan->matchedBoundaries;
-				const auto status = QStringLiteral("已按列表顺序接续，去重 %1 处，直接接续 %2 处")
+				auto status = QStringLiteral("已按列表顺序接续，去重 %1 处，直接接续 %2 处")
 					.arg(plan->matchedBoundaries).arg(remaining);
+				if (plan->conflictingBoundaries) {
+					status += QStringLiteral("，其中 %1 处切点冲突，保留原声，请回听接缝").arg(plan->conflictingBoundaries);
+				}
 				return TaskResult{status, std::move(*plan)};
 			});
 	}
 
 	void MainWindow::makePreview() {
-		if (busy_ || !render_->isEnabled()) {
+		if (busy() || !render_->isEnabled()) {
 			return;
 		}
 		std::vector<double> starts;
-		for (const auto& start : starts_) {
+		for (const auto& start : plan_.starts) {
 			starts.push_back(*start);
 		}
 		const auto audio = std::shared_ptr<const std::vector<AudioBuffer>>(audio_);
 		const auto previewName = temporary_.isValid()
 			? temporary_.filePath(QStringLiteral("preview-%1.wav").arg(previewSerial_++)) : QString{};
 		startTask(QStringLiteral("正在按轨道位置生成拼接"), 0,
-			[audio, starts = std::move(starts), ranges = ranges_, previewName](QPromise<TaskResult>&) {
-				auto result = stitchAligned(*audio, starts, ranges);
+			[audio, starts = std::move(starts), ranges = plan_.ranges, drift = plan_.driftPpm, previewName](QPromise<TaskResult>&) {
+				auto result = stitchAligned(*audio, starts, ranges, drift);
 				if (!result) {
 					return TaskResult{QStringLiteral("拼接失败，请核对轨道位置和录音长度")};
 				}
@@ -560,11 +602,12 @@ namespace soundquilt::desktop {
 			});
 	}
 
-	void MainWindow::playFile(const QString& path, double timelineStart) {
+	void MainWindow::playFile(const QString& path, double timelineStart, double driftPpm) {
 		if (busy_) {
 			return;
 		}
 		playerOrigin_ = timelineStart;
+		playerRate_ = 1.0 + driftPpm * 1e-6;
 		player_->setSource(QUrl::fromLocalFile(path));
 		player_->setPosition(0);
 		player_->play();
@@ -575,7 +618,7 @@ namespace soundquilt::desktop {
 		const auto row = tracksTable_->currentRow();
 		if (row >= 0) {
 			const auto index = static_cast<std::size_t>(row);
-			playFile(tracks_[index].file, starts_[index].value_or(0.0));
+			playFile(tracks_[index].file, plan_.starts[index].value_or(0.0), plan_.driftPpm[index]);
 		}
 	}
 
@@ -600,21 +643,15 @@ namespace soundquilt::desktop {
 			status_->setText(QStringLiteral("导出失败，请选择可写目录和新文件名"));
 			return;
 		}
-		QTextStream stream(&file);
-		stream.setEncoding(QStringConverter::Utf8);
-		stream << "start_s\tend_s\tsource\n";
-		const auto& result = *rendered_.result;
-		const auto rate = static_cast<double>(result.audio.sampleRate);
-		for (const auto& section : result.sections) {
-			auto name = sourceName(section.source);
+		std::ostringstream stream;
+		writeTimeline(stream, *rendered_.result, true, [this](std::optional<std::size_t> source) {
+			auto name = sourceName(source);
 			name.replace(u'\t', u' ').replace(u'\n', u' ').replace(u'\r', u' ');
-			// 时间表从导出的 WAV 第 0 秒开始计时，方便在播放器里直接找到对应片段
-			stream << seconds(section.startFrame / rate) << '\t' << seconds((section.startFrame + section.frameCount) / rate)
-				<< '\t' << name << '\n';
-		}
-		stream.flush();
-		const auto flushed = file.flush();
-		const auto okay = stream.status() == QTextStream::Ok && flushed;
+			return name.toUtf8().toStdString();
+		});
+		const auto text = std::move(stream).str();
+		const auto size = static_cast<qint64>(text.size());
+		const auto okay = file.write(text.data(), size) == size && file.flush();
 		file.close();
 		if (!okay) {
 			QFile::remove(path);

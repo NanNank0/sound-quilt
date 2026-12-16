@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 

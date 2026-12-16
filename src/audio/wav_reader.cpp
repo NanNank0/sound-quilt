@@ -10,36 +10,36 @@
 #include <vector>
 
 /*
-* ¼ì²éÎÄ¼şÊÇ·ñ¾ßÓĞ RIFF/WAVE ±êÊ¶
-* WAV ¿ªÍ·µÄ 12 ¸ö×Ö½Ú·Ö±ğÊÇ
-* RIFF(ËÄ¸ö×Ö½Ú)
-* RIFFÇø¿é´óĞ¡£¨ËÄ¸ö×Ö½Ú£©
-* WAVE£¨ËÄ¸ö×Ö½Ú£©
+* æ£€æŸ¥æ–‡ä»¶æ˜¯å¦å…·æœ‰ RIFF/WAVE æ ‡è¯†
+* WAV å¼€å¤´çš„ 12 ä¸ªå­—èŠ‚åˆ†åˆ«æ˜¯
+* RIFF(å››ä¸ªå­—èŠ‚)
+* RIFFåŒºå—å¤§å°ï¼ˆå››ä¸ªå­—èŠ‚ï¼‰
+* WAVEï¼ˆå››ä¸ªå­—èŠ‚ï¼‰
 */
 
 namespace soundquilt {
-	// ½âÂëº¯ÊıÏÈ¶¨Òå£¬ºóÃæµÄ static_assert ¾ÍÄÜÔÚ±àÒëÊ±Ö±½Óµ÷ÓÃËü
+	// è§£ç å‡½æ•°å…ˆå®šä¹‰ï¼Œåé¢çš„ static_assert å°±èƒ½åœ¨ç¼–è¯‘æ—¶ç›´æ¥è°ƒç”¨å®ƒ
 	namespace {
-		// ×÷ÎªÄäÃû namespace Ö»ÈÃ±¾ÎÄ¼şµÄº¯Êıµ÷ÓÃ
+		// ä½œä¸ºåŒ¿å namespace åªè®©æœ¬æ–‡ä»¶çš„å‡½æ•°è°ƒç”¨
 		constexpr std::uint32_t decodeUint32LE(const char* bytes) noexcept {
-			// ÏÈ×ª³É unsigned char£¬µÃµ½ 0 µ½ 255 µÄ×Ö½ÚÖµ£¬ÔÙ×ª³É 32 Î»À´×ö×óÒÆ
+			// å…ˆè½¬æˆ unsigned charï¼Œå¾—åˆ° 0 åˆ° 255 çš„å­—èŠ‚å€¼ï¼Œå†è½¬æˆ 32 ä½æ¥åšå·¦ç§»
 			const auto b0 = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[0]));
 			const auto b1 = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[1]));
 			const auto b2 = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[2]));
 			const auto b3 = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[3]));
 
-			// ÕâÀïµÄÂß¼­ÊÇ½«µÚ i ¸ö×Ö½Ú×óÒÆ 8i Î»È»ºóÈ«²¿°´Î»»òÆğÀ´
+			// è¿™é‡Œçš„é€»è¾‘æ˜¯å°†ç¬¬ i ä¸ªå­—èŠ‚å·¦ç§» 8i ä½ç„¶åå…¨éƒ¨æŒ‰ä½æˆ–èµ·æ¥
 			return b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
 		}
 
-		// Õâ¸öÊÇ uint16_t µÄ£¬Âß¼­ÏàÍ¬
+		// è¿™ä¸ªæ˜¯ uint16_t çš„ï¼Œé€»è¾‘ç›¸åŒ
 		constexpr std::uint16_t decodeUint16LE(const char* bytes) noexcept {
 			const auto b0 = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[0]));
 			const auto b1 = static_cast<std::uint16_t>(static_cast<unsigned char>(bytes[1]));
 			return b0 | (b1 << 8);
 		}
 
-		// ±àÒëÊ±²âÊÔ
+		// ç¼–è¯‘æ—¶æµ‹è¯•
 		static_assert(decodeUint32LE("\x34\x00\x00\x00") == 52u);
 		static_assert(decodeUint32LE("\x78\x56\x34\xF2") == 0xF2345678u);
 		static_assert(decodeUint16LE("\x10\x00") == 16u);
@@ -47,8 +47,8 @@ namespace soundquilt {
 
 		constexpr std::size_t waveHeaderSize = 12;
 
-		// ´Óµ±Ç°ÎÄ¼şÎ»ÖÃ¶Á 12 ×Ö½Ú£¬¶ÁÂúÇÒÁ½¸ö±ê¼Ç¶¼¶Ô£¬¾Í°Ñ RIFF ³¤¶È½»¸øµ÷ÓÃÕß
-		// ·µ»Ø nullopt ±íÊ¾ÕâÒ»²½Ê§°Ü£¬·µ»ØµÄ³¤¶È¾ÍËãÊÇ 0 Ò²ÊÇÒ»¸ö¶Áµ½µÄÖµ
+		// ä»å½“å‰æ–‡ä»¶ä½ç½®è¯» 12 å­—èŠ‚ï¼Œè¯»æ»¡ä¸”ä¸¤ä¸ªæ ‡è®°éƒ½å¯¹ï¼Œå°±æŠŠ RIFF é•¿åº¦äº¤ç»™è°ƒç”¨è€…
+		// è¿”å› nullopt è¡¨ç¤ºè¿™ä¸€æ­¥å¤±è´¥ï¼Œè¿”å›çš„é•¿åº¦å°±ç®—æ˜¯ 0 ä¹Ÿæ˜¯ä¸€ä¸ªè¯»åˆ°çš„å€¼
 		std::optional<std::uint32_t> readWaveRiffSize(std::istream& file) {
 			std::array<char, waveHeaderSize> header{};
 			if (!file.read(header.data(), header.size())) {
@@ -60,7 +60,7 @@ namespace soundquilt {
 				return std::nullopt;
 			}
 
-			// ÖĞ¼äËÄ¸ö×Ö½Ú´ÓÆ«ÒÆ 4 ¿ªÊ¼£¬»¹ÊÇÓÃÉÏÃæµÄĞ¡¶Ëº¯ÊıÀ´½âÂë
+			// ä¸­é—´å››ä¸ªå­—èŠ‚ä»åç§» 4 å¼€å§‹ï¼Œè¿˜æ˜¯ç”¨ä¸Šé¢çš„å°ç«¯å‡½æ•°æ¥è§£ç 
 			return decodeUint32LE(header.data() + 4);
 		}
 
@@ -70,58 +70,58 @@ namespace soundquilt {
 				return std::nullopt;
 			}
 
-			// RIFF ³¤¶È´ÓÆ«ÒÆ 8 µÄ WAVE ¿ªÊ¼Êı£¬ËùÒÔÈİÆ÷µÄ½áÊøÎ»ÖÃÊÇ 8 + riffSize
-			// ÏÈÓÃ 64 Î»ÔÙ¼Ó 8£¬±ÜÃâ³¤¶È½Ó½ü 4 GiB Ê±¼Ó·¨Òç³ö
+			// RIFF é•¿åº¦ä»åç§» 8 çš„ WAVE å¼€å§‹æ•°ï¼Œæ‰€ä»¥å®¹å™¨çš„ç»“æŸä½ç½®æ˜¯ 8 + riffSize
+			// å…ˆç”¨ 64 ä½å†åŠ  8ï¼Œé¿å…é•¿åº¦æ¥è¿‘ 4 GiB æ—¶åŠ æ³•æº¢å‡º
 			const auto riffEnd = std::uint64_t{8} + *riffSize;
-			// RIFF ÖÁÉÙÒª°Ñ 4 ¸ö×Ö½ÚµÄ WAVE ±ê¼ÇËã½øÈ¥
+			// RIFF è‡³å°‘è¦æŠŠ 4 ä¸ªå­—èŠ‚çš„ WAVE æ ‡è®°ç®—è¿›å»
 			if (riffEnd < waveHeaderSize) {
 				return std::nullopt;
 			}
 
-			// ÏÈÒÆµ½ÎÄ¼şÄ©Î²£¬ÓÃ tellg È¡Êµ¼Ê´óĞ¡¡£RIFF ÉùÃ÷µÃ±ÈÕâ»¹³¤£¬ËµÃ÷ÎÄ¼şÃ»ÕâÃ´¶à×Ö½Ú
+			// å…ˆç§»åˆ°æ–‡ä»¶æœ«å°¾ï¼Œç”¨ tellg å–å®é™…å¤§å°ã€‚RIFF å£°æ˜å¾—æ¯”è¿™è¿˜é•¿ï¼Œè¯´æ˜æ–‡ä»¶æ²¡è¿™ä¹ˆå¤šå­—èŠ‚
 			file.seekg(0, std::ios::end);
 			const std::streamoff fileSize = file.tellg();
 			if (fileSize < 0 || static_cast<std::uint64_t>(fileSize) < riffEnd) {
 				return std::nullopt;
 			}
-			// ²éÍê´óĞ¡ÔÙÌø»ØÆ«ÒÆ 12£¬Ò²¾ÍÊÇµÚÒ»¸ö×Ó¿éÍ·µÄÎ»ÖÃ
+			// æŸ¥å®Œå¤§å°å†è·³å›åç§» 12ï¼Œä¹Ÿå°±æ˜¯ç¬¬ä¸€ä¸ªå­å—å¤´çš„ä½ç½®
 			if (!file.seekg(static_cast<std::streamoff>(waveHeaderSize), std::ios::beg)) {
 				return std::nullopt;
 			}
 
-			// Ã¿ÂÖ¸´ÓÃÕâ¸ö 8 ×Ö½ÚÊı×é£¬Ç° 4 ×Ö½ÚÊÇ¿é ID£¬ºó 4 ×Ö½ÚÊÇ¿éÊı¾İ³¤¶È
+			// æ¯è½®å¤ç”¨è¿™ä¸ª 8 å­—èŠ‚æ•°ç»„ï¼Œå‰ 4 å­—èŠ‚æ˜¯å— IDï¼Œå 4 å­—èŠ‚æ˜¯å—æ•°æ®é•¿åº¦
 			std::array<char, 8> chunkHeader{};
 			std::vector<WaveChunk> chunks;
-			// ´Óµ±Ç°ÎÄ¼şÎ»ÖÃµ½ RIFF Ä©Î²»¹Ê£¶àÉÙ×Ö½Ú
+			// ä»å½“å‰æ–‡ä»¶ä½ç½®åˆ° RIFF æœ«å°¾è¿˜å‰©å¤šå°‘å­—èŠ‚
 			auto remainingBytes = riffEnd - waveHeaderSize;
 			while (remainingBytes != 0) {
-				// ±ß½çÀïÃæÒªÏÈ·ÅµÃÏÂÕâ¸ö 8 ×Ö½Ú¿éÍ·£¬²ÅÄÜ½Ó×Å´ÓÎÄ¼şÀï¶Á
+				// è¾¹ç•Œé‡Œé¢è¦å…ˆæ”¾å¾—ä¸‹è¿™ä¸ª 8 å­—èŠ‚å—å¤´ï¼Œæ‰èƒ½æ¥ç€ä»æ–‡ä»¶é‡Œè¯»
 				if (remainingBytes < chunkHeader.size() ||
 					!file.read(chunkHeader.data(), chunkHeader.size())) {
 					return std::nullopt;
 				}
-				// ¿éÍ·¶ÁÍê£¬Ê£Óà³¤¶ÈÏÈ¿ÛµôÕâ 8 ×Ö½Ú
+				// å—å¤´è¯»å®Œï¼Œå‰©ä½™é•¿åº¦å…ˆæ‰£æ‰è¿™ 8 å­—èŠ‚
 				remainingBytes -= chunkHeader.size();
 
-				// ¿Ûµô 8 ×Ö½Úºó×÷ÎªµÚÈı¸ö×Ö¶Î·Å½ø chunks
+				// æ‰£æ‰ 8 å­—èŠ‚åä½œä¸ºç¬¬ä¸‰ä¸ªå­—æ®µæ”¾è¿› chunks
 				const auto dataOffset = riffEnd - remainingBytes;
 
 				const auto chunkSize = decodeUint32LE(chunkHeader.data() + 4);
-				// chunkSize Ö»ÊıÊı¾İ×Ö½Ú¡£Êı¾İ³¤¶ÈÊÇÆæÊıÊ±£¬ÍùÏÂÌø»¹Òª¶àËã 1 ×Ö½ÚÌî³ä
+				// chunkSize åªæ•°æ•°æ®å­—èŠ‚ã€‚æ•°æ®é•¿åº¦æ˜¯å¥‡æ•°æ—¶ï¼Œå¾€ä¸‹è·³è¿˜è¦å¤šç®— 1 å­—èŠ‚å¡«å……
 				const auto paddedSize = std::uint64_t{chunkSize} + (chunkSize % 2);
-				// °ÑÊı¾İºÍÌî³äÒ»ÆğËã½øÈ¥£¬È·ÈÏÕâ´ÎÌø×ª»¹ÔÚ RIFF ·¶Î§ÄÚ£¬ÔÙÌøµ½ÏÂÒ»¿é
+				// æŠŠæ•°æ®å’Œå¡«å……ä¸€èµ·ç®—è¿›å»ï¼Œç¡®è®¤è¿™æ¬¡è·³è½¬è¿˜åœ¨ RIFF èŒƒå›´å†…ï¼Œå†è·³åˆ°ä¸‹ä¸€å—
 				if (paddedSize > remainingBytes ||
 					!file.seekg(static_cast<std::streamoff>(paddedSize), std::ios::cur)) {
 					return std::nullopt;
 				}
 
-				// ¼ÇÏÂ¿é ID ºÍ³¤¶È×Ö¶ÎÀïµÄÖµ£¬Ìî³äÖ»ÔÚÒÆ¶¯ÎÄ¼şÎ»ÖÃÊ±ÓÃ
+				// è®°ä¸‹å— ID å’Œé•¿åº¦å­—æ®µé‡Œçš„å€¼ï¼Œå¡«å……åªåœ¨ç§»åŠ¨æ–‡ä»¶ä½ç½®æ—¶ç”¨
 				chunks.push_back({
 					{chunkHeader[0], chunkHeader[1], chunkHeader[2], chunkHeader[3]},
 					chunkSize,
 					dataOffset,
 				});
-				// ÎÄ¼şÎ»ÖÃÏòÇ°ÌøÁË¶àÉÙ£¬¾Í¿Ûµô¶àÉÙ£¬¸ÕºÃ¿Ûµ½ 0 ¾Í¶ÁÍêÕû¸öÈİÆ÷
+				// æ–‡ä»¶ä½ç½®å‘å‰è·³äº†å¤šå°‘ï¼Œå°±æ‰£æ‰å¤šå°‘ï¼Œåˆšå¥½æ‰£åˆ° 0 å°±è¯»å®Œæ•´ä¸ªå®¹å™¨
 				remainingBytes -= paddedSize;
 			}
 
@@ -130,13 +130,13 @@ namespace soundquilt {
 
 		std::optional<WaveInfo> parseWaveInfo(std::istream& file) {
 
-			// ÏÈÑØ×Å RIFF É¨Ò»±é£¬ÄÃµ½Ã¿¸ö¿éµÄÎ»ÖÃºÍ´óĞ¡£¬ºóÃæÓÃÍ¬Ò»¸öÎÄ¼şÁ÷»ØÈ¥¶Á fmt
+			// å…ˆæ²¿ç€ RIFF æ‰«ä¸€éï¼Œæ‹¿åˆ°æ¯ä¸ªå—çš„ä½ç½®å’Œå¤§å°ï¼Œåé¢ç”¨åŒä¸€ä¸ªæ–‡ä»¶æµå›å»è¯» fmt
 			const auto chunks = scanWaveChunks(file);
 			if (!chunks) {
 				return std::nullopt;
 			}
 
-			// ÕÒµ½µÚÒ»¸ö fmt ºÍµÚÒ»¸ö data£¬ÆäËû¿éÑØÓÃ¸Õ²ÅµÄÉ¨Ãè½á¹ûÌø¹ı
+			// æ‰¾åˆ°ç¬¬ä¸€ä¸ª fmt å’Œç¬¬ä¸€ä¸ª dataï¼Œå…¶ä»–å—æ²¿ç”¨åˆšæ‰çš„æ‰«æç»“æœè·³è¿‡
 			const WaveChunk* formatChunk = nullptr;
 			const WaveChunk* dataChunk = nullptr;
 			for (const auto& chunk : *chunks) {
@@ -151,19 +151,19 @@ namespace soundquilt {
 				}
 			}
 
-			// fmt µÄÇ° 16 ×Ö½Ú¾ÍÊÇÁù¸ö»ù´¡×Ö¶Î£¬¿é³¤Ò»µãÒ²Ö»ĞèÒª¶ÁÕâ 16 ×Ö½Ú
+			// fmt çš„å‰ 16 å­—èŠ‚å°±æ˜¯å…­ä¸ªåŸºç¡€å­—æ®µï¼Œå—é•¿ä¸€ç‚¹ä¹Ÿåªéœ€è¦è¯»è¿™ 16 å­—èŠ‚
 			std::array<char, 16> formatBytes{};
 			if (!formatChunk || !dataChunk || formatChunk->size < formatBytes.size()) {
 				return std::nullopt;
 			}
 
-			// dataOffset ÊÇ´ÓÎÄ¼ş¿ªÍ·ËãµÄ£¬ËùÒÔ seekg ÓÃ beg
+			// dataOffset æ˜¯ä»æ–‡ä»¶å¼€å¤´ç®—çš„ï¼Œæ‰€ä»¥ seekg ç”¨ beg
 			if (!file.seekg(static_cast<std::streamoff>(formatChunk->dataOffset), std::ios::beg) ||
 				!file.read(formatBytes.data(), formatBytes.size())) {
 				return std::nullopt;
 			}
 
-			// ÏÂÃæ¼ÓµÄÆ«ÒÆ¶¼ÒÔ fmt Êı¾İ¿ªÍ·Îª 0£¬2 ×Ö½ÚºÍ 4 ×Ö½ÚµÄ×Ö¶ÎÓÃ¸÷×ÔµÄĞ¡¶Ëº¯Êı
+			// ä¸‹é¢åŠ çš„åç§»éƒ½ä»¥ fmt æ•°æ®å¼€å¤´ä¸º 0ï¼Œ2 å­—èŠ‚å’Œ 4 å­—èŠ‚çš„å­—æ®µç”¨å„è‡ªçš„å°ç«¯å‡½æ•°
 			return WaveInfo{
 				.formatTag = decodeUint16LE(formatBytes.data()),
 				.channels = decodeUint16LE(formatBytes.data() + 2),
@@ -179,7 +179,7 @@ namespace soundquilt {
 
 	bool hasWaveHeader(const std::filesystem::path& path) {
 		std::ifstream file(path, std::ios::binary);
-		// ¼ì²é½á¹ûÀïÃæÓĞÃ»ÓĞÖµ
+		// æ£€æŸ¥ç»“æœé‡Œé¢æœ‰æ²¡æœ‰å€¼
 		return readWaveRiffSize(file).has_value();
 	}
 
@@ -196,23 +196,23 @@ namespace soundquilt {
 	std::optional<AudioBuffer> readWavePcm16(const std::filesystem::path& path) {
 		std::ifstream file(path, std::ios::binary);
 		const auto info = parseWaveInfo(file);
-		// ¸ñÊ½±àºÅ 1 ÊÇÆÕÍ¨ PCM£¬ÕâÒ»²½Ö»½âÂëÆäÖĞµÄ 16 Î»Ñù±¾
+		// æ ¼å¼ç¼–å· 1 æ˜¯æ™®é€š PCMï¼Œè¿™ä¸€æ­¥åªè§£ç å…¶ä¸­çš„ 16 ä½æ ·æœ¬
 		if (!info || info->formatTag != 1 || info->bitsPerSample != 16 ||
 			info->channels == 0 || info->sampleRate == 0) {
 			return std::nullopt;
 		}
 
-		// Ã¿¸ö²ÉÑùµãÕ¼ 2 ×Ö½Ú£¬Ò»Ö¡ÀïÃæÓĞ¸÷¸öÉùµÀÔÚÍ¬Ò»Ê±¿ÌµÄ²ÉÑùµã
+		// æ¯ä¸ªé‡‡æ ·ç‚¹å  2 å­—èŠ‚ï¼Œä¸€å¸§é‡Œé¢æœ‰å„ä¸ªå£°é“åœ¨åŒä¸€æ—¶åˆ»çš„é‡‡æ ·ç‚¹
 		constexpr std::uint32_t bytesPerSample = 2;
 		const auto bytesPerFrame = std::uint32_t{info->channels} * bytesPerSample;
 		const auto expectedByteRate = std::uint64_t{info->sampleRate} * bytesPerFrame;
-		// Êı¾İ³¤¶ÈÒªÇ¡ºÃ°üº¬ÕûÊıÖ¡£¬Í·Àï¼ÇµÄÃ¿Ö¡ºÍÃ¿Ãë×Ö½ÚÊıÒ²Òª¶ÔµÃÉÏ
+		// æ•°æ®é•¿åº¦è¦æ°å¥½åŒ…å«æ•´æ•°å¸§ï¼Œå¤´é‡Œè®°çš„æ¯å¸§å’Œæ¯ç§’å­—èŠ‚æ•°ä¹Ÿè¦å¯¹å¾—ä¸Š
 		if (info->blockAlign != bytesPerFrame || info->byteRate != expectedByteRate ||
 			info->dataSize % bytesPerFrame != 0) {
 			return std::nullopt;
 		}
 
-		// ÓÃ¸Õ²Å²éµ½µÄ data Î»ÖÃÌøµ½µÚÒ»¸ö²ÉÑùµã
+		// ç”¨åˆšæ‰æŸ¥åˆ°çš„ data ä½ç½®è·³åˆ°ç¬¬ä¸€ä¸ªé‡‡æ ·ç‚¹
 		if (!file.seekg(static_cast<std::streamoff>(info->dataOffset), std::ios::beg)) {
 			return std::nullopt;
 		}
@@ -226,7 +226,7 @@ namespace soundquilt {
 		}
 		audio.samples.reserve(sampleCount);
 
-		// ·ÖÅú¶Á data£¬Ã¿Åú¶¼ÊÇÅ¼Êı×Ö½Ú£¬ÕıºÃÔÚÒ»¸ö²ÉÑùµã½áÊøµÄÎ»ÖÃÍ£ÏÂ
+		// åˆ†æ‰¹è¯» dataï¼Œæ¯æ‰¹éƒ½æ˜¯å¶æ•°å­—èŠ‚ï¼Œæ­£å¥½åœ¨ä¸€ä¸ªé‡‡æ ·ç‚¹ç»“æŸçš„ä½ç½®åœä¸‹
 		std::array<char, 4096> sampleBytes{};
 		std::size_t remainingBytes = info->dataSize;
 		while (remainingBytes != 0) {
@@ -237,9 +237,9 @@ namespace soundquilt {
 
 			for (std::size_t offset = 0; offset < bytesToRead; offset += bytesPerSample) {
 				const auto raw = decodeUint16LE(sampleBytes.data() + offset);
-				// ×î¸ßÎ»Îª 1 µÄÊÇ¸ºÊı£¬±ÈÈç 0xFFFF ¼õÈ¥ 0x10000£¬¾Í»¹Ô­³ö -1
+				// æœ€é«˜ä½ä¸º 1 çš„æ˜¯è´Ÿæ•°ï¼Œæ¯”å¦‚ 0xFFFF å‡å» 0x10000ï¼Œå°±è¿˜åŸå‡º -1
 				const auto value = raw < 0x8000u ? std::int32_t{raw} : std::int32_t{raw} - 0x10000;
-				// ³ıÒÔ 32768£¬°Ñ -32768 Ó³Éäµ½ -1£¬°´ÎÄ¼şË³Ğò´æ£¬Á¢ÌåÉù»¹ÊÇ L¡¢R ½»´í
+				// é™¤ä»¥ 32768ï¼ŒæŠŠ -32768 æ˜ å°„åˆ° -1ï¼ŒæŒ‰æ–‡ä»¶é¡ºåºå­˜ï¼Œç«‹ä½“å£°è¿˜æ˜¯ Lã€R äº¤é”™
 				audio.samples.push_back(static_cast<float>(value) / 32768.0f);
 			}
 			remainingBytes -= bytesToRead;

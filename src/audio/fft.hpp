@@ -8,12 +8,12 @@
 #include <vector>
 
 namespace soundquilt::detail {
-	// µ÷ÓÃ·½ÏÈ²¹Æëµ½ 2 µÄÃİ£¬Ê±¼ä¶ÔÆëºÍÖÊÁ¿·ÖÎö¶¼ÓÃÍ¬Ò»Ì× FFT
+	// è°ƒç”¨æ–¹å…ˆè¡¥é½åˆ° 2 çš„å¹‚ï¼Œæ—¶é—´å¯¹é½å’Œè´¨é‡åˆ†æéƒ½ç”¨åŒä¸€å¥— FFT
 	using Complex = std::complex<double>;
 
 	inline void fft(std::vector<Complex>& values, bool inverse) {
 		const auto size = values.size();
-		// ÏÈ°ÑÏÂ±ê°´¶ş½øÖÆÎ»·´×ª£¬ºóÃæÖğ²ãºÏ²¢ÏàÁÚµÄĞ¡±ä»»
+		// å…ˆæŠŠä¸‹æ ‡æŒ‰äºŒè¿›åˆ¶ä½åè½¬ï¼Œåé¢é€å±‚åˆå¹¶ç›¸é‚»çš„å°å˜æ¢
 		for (std::size_t i = 1, reversed = 0; i < size; i++) {
 			std::size_t bit = size >> 1;
 			while (reversed & bit) {
@@ -26,7 +26,7 @@ namespace soundquilt::detail {
 			}
 		}
 
-		// Ã¿´Î°ÑÇ°Ò»²ãµÄÁ½¸öĞ¡½á¹ûºÏÆğÀ´£¬¿é³¤ÒÀ´ÎÊÇ 2¡¢4¡¢8£¬Ö±µ½ºÏ³ÉÕû¶Î
+		// æ¯æ¬¡æŠŠå‰ä¸€å±‚çš„ä¸¤ä¸ªå°ç»“æœåˆèµ·æ¥ï¼Œå—é•¿ä¾æ¬¡æ˜¯ 2ã€4ã€8ï¼Œç›´åˆ°åˆæˆæ•´æ®µ
 		for (std::size_t length = 2; length <= size; length *= 2) {
 			const auto half = length / 2;
 			const auto angle = (inverse ? 2.0 : -2.0) * std::numbers::pi / static_cast<double>(length);
@@ -38,12 +38,12 @@ namespace soundquilt::detail {
 					const auto odd = values[start + i + half] * factor;
 					values[start + i] = even + odd;
 					values[start + i + half] = even - odd;
-					// ÏÂÒ»¸öÎ»ÖÃµÄ¸´ÊıÏµÊıÔÙ×ªÍ¬ÑùµÄ½Ç¶È
+					// ä¸‹ä¸€ä¸ªä½ç½®çš„å¤æ•°ç³»æ•°å†è½¬åŒæ ·çš„è§’åº¦
 					factor *= rotation;
 				}
 			}
 		}
-		// ×öÄæ±ä»»Ê±³ıÒÔ×ÜµãÊı£¬°Ñ½á¹ûËõ·Å»ØÔ­À´µÄÁ¿¼¶
+		// åšé€†å˜æ¢æ—¶é™¤ä»¥æ€»ç‚¹æ•°ï¼ŒæŠŠç»“æœç¼©æ”¾å›åŸæ¥çš„é‡çº§
 		if (inverse) {
 			for (auto& value : values) {
 				value /= static_cast<double>(size);

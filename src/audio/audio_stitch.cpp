@@ -1,6 +1,7 @@
 #include "soundquilt/audio/audio_stitch.hpp"
 
 #include "soundquilt/audio/audio_quality.hpp"
+#include "gain_quality.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,13 +11,17 @@
 #include <utility>
 
 namespace soundquilt {
-	std::vector<std::optional<double>> alignRecordings(
+	AlignmentPlan planAlignment(
 		std::span<const AudioBuffer> recordings, double maxOffsetSeconds) {
-		std::vector<std::optional<double>> starts(recordings.size());
+		AlignmentPlan plan;
+		plan.positions.resize(recordings.size());
+		plan.driftPpm.resize(recordings.size(), 0.0);
+		auto& starts = plan.positions;
+		std::vector<double> speeds(recordings.size(), 1.0);
 		if (starts.empty() || !std::isfinite(maxOffsetSeconds) || maxOffsetSeconds < 0) {
-			return starts;
+			return plan;
 		}
-		// ÏÈ°ÑµÚÒ»¹ì·ÅÔÚµÚ 0 Ãë£¬ÆäËû¹ìÒªÕÒµ½ºÍÒÑ¶¨Î»¹ìµÀµÄÆ¥Åä²ÅÄÜ½ÓÉÏ
+		// å…ˆæŠŠç¬¬ä¸€è½¨æ”¾åœ¨ç¬¬ 0 ç§’ï¼Œå…¶ä»–è½¨è¦æ‰¾åˆ°å’Œå·²å®šä½è½¨é“çš„åŒ¹é…æ‰èƒ½æ¥ä¸Š
 		starts[0] = 0.0;
 
 		struct Match {
@@ -24,20 +29,21 @@ namespace soundquilt {
 			std::size_t second;
 			double delay;
 			double strength;
+			double speedRatio;
 		};
 		std::vector<Match> matches;
 		for (std::size_t first = 0; first < recordings.size(); first++) {
 			for (auto second = first + 1; second < recordings.size(); second++) {
 				const auto offset = estimateTimeOffset(recordings[first], recordings[second], maxOffsetSeconds);
 				if (offset) {
-					// ÖØµş²»×ã 1 ÃëÊ±°´ÖØµşÊ±³¤½µµÍÆ¥ÅäÈ¨ÖØ£¬¼õÉÙºÜ¶ÌµÄÏàËÆÆ¬¶ÎÇÀÏÈ¶¨Î»µÄ»ú»á
+					// é‡å ä¸è¶³ 1 ç§’æ—¶æŒ‰é‡å æ—¶é•¿é™ä½åŒ¹é…æƒé‡ï¼Œå‡å°‘å¾ˆçŸ­çš„ç›¸ä¼¼ç‰‡æ®µæŠ¢å…ˆå®šä½çš„æœºä¼š
 					matches.push_back({first, second, offset->seconds(),
-						offset->correlation * std::min(1.0, offset->overlapSeconds)});
+						offset->correlation * std::min(1.0, offset->overlapSeconds), 1.0 + offset->driftPpm * 1e-6});
 				}
 			}
 		}
 
-		// ´ÓµÚÒ»·İÂ¼ÒôÍùÍâ½Ó£¬Ã¿´ÎÌôÒ»Ìõ×î¿ÉĞÅ¶øÇÒÄÜ½Óµ½ĞÂÂ¼ÒôµÄÆ¥Åä
+		// ä»ç¬¬ä¸€ä»½å½•éŸ³å¾€å¤–æ¥ï¼Œæ¯æ¬¡æŒ‘ä¸€æ¡æœ€å¯ä¿¡è€Œä¸”èƒ½æ¥åˆ°æ–°å½•éŸ³çš„åŒ¹é…
 		std::ranges::stable_sort(matches, [](const Match& left, const Match& right) {
 			return left.strength > right.strength;
 		});
@@ -49,14 +55,22 @@ namespace soundquilt {
 				break;
 			}
 
-			// Í¬Ò»¸öÉùÒôÔÚµÚ¶ş·İÀïÍí³öÏÖ£¬µÚ¶ş·İÂ¼ÒôµÄÆğµã¾ÍÍùÇ°Å²
+			// æ²¿åŒ¹é…æ ‘åˆæˆæ—¶é—´å˜æ¢ï¼Œåç§»é‡ä»¥ç¬¬äºŒè½¨çš„æœ¬åœ°æ—¶é’Ÿä¸ºå‡†ã€‚
 			if (starts[next->first]) {
-				starts[next->second] = *starts[next->first] - next->delay;
+				speeds[next->second] = speeds[next->first] * next->speedRatio;
+				starts[next->second] = *starts[next->first] - next->delay / speeds[next->second];
 			} else {
-				starts[next->first] = *starts[next->second] + next->delay;
+				speeds[next->first] = speeds[next->second] / next->speedRatio;
+				starts[next->first] = *starts[next->second] + next->delay / speeds[next->second];
 			}
 		}
-		return starts;
+		for (std::size_t i = 0; i < speeds.size(); ++i) plan.driftPpm[i] = (speeds[i] - 1.0) * 1e6;
+		return plan;
+	}
+
+	std::vector<std::optional<double>> alignRecordings(
+		std::span<const AudioBuffer> recordings, double maxOffsetSeconds) {
+		return planAlignment(recordings, maxOffsetSeconds).positions;
 	}
 
 	namespace {
@@ -68,22 +82,86 @@ namespace soundquilt {
 			AudioBuffer converted;
 			std::size_t start = 0;
 			std::vector<SegmentQuality> quality;
+			std::size_t pairStart = 0, pairEnd = 0;
+			std::vector<double> pairScores;
 			std::optional<double> typicalDbfs;
+			double speed = 1.0, sourceBegin = 0.0, sourceEnd = 0.0;
 			double gain = 1.0;
 			bool trimmedStart = false;
 			bool trimmedEnd = false;
 
-			// ²ÉÑùÂÊºÍÉùµÀÊıÒÑ¾­Ò»ÖÂÊ±Ö±½ÓÓÃÔ­Â¼Òô£¬ĞèÒª×ª»»Ê±²ÅÓÃĞÂ»º³åÇø
+			// é‡‡æ ·ç‡å’Œå£°é“æ•°å·²ç»ä¸€è‡´æ—¶ç›´æ¥ç”¨åŸå½•éŸ³ï¼Œéœ€è¦è½¬æ¢æ—¶æ‰ç”¨æ–°ç¼“å†²åŒº
 			const AudioBuffer& audio() const {
 				return converted.samples.empty() ? *original : converted;
 			}
 			std::size_t end() const {
 				return start + audio().frameCount();
 			}
+
+			// åŸå§‹è¯„åˆ†åŸºäºå„è½¨è‡ªå·±çš„ç½‘æ ¼ã€‚è¾¹ç•Œåˆ‡çŸ­çš„å—ä»æŒ‰ä¸­ç‚¹æ‰€å±çš„åŸå§‹æ®µå–åˆ†ã€‚
+			const SegmentQuality& segment(std::size_t begin, std::size_t stop, std::size_t blockFrames) const {
+				return quality[(begin - start + (stop - begin) / 2) / blockFrames];
+			}
+			double score(std::size_t begin, std::size_t stop, std::size_t blockFrames) const {
+				if (begin >= pairStart && stop <= pairEnd) {
+					return pairScores[begin / blockFrames - pairStart / blockFrames];
+				}
+				return segment(begin, stop, blockFrames).score;
+			}
 		};
+
+		// åœ¨å…±åŒçš„æˆå“æ—¶é—´è½´ä¸Šæ¯”è¾ƒã€‚äº¤é›†é¦–å°¾åªå–æœ‰æ•ˆå¸§ï¼Œç‹¬å åŒºæ²¿ç”¨åŸå§‹è¯„åˆ†ã€‚
+		// åˆ†å—ä¸ chooseSections çš„å…¨å±€ç½‘æ ¼ä¸€è‡´ï¼Œé¿å…å°†ä¸€ä¸ªå±€éƒ¨å—çš„æ”¹åˆ†ä¼ æ’­åˆ°ç›¸é‚»å—ã€‚
+		void refineOverlap(Track& first, Track& second, std::size_t blockFrames) {
+			const auto begin = std::max(first.start, second.start);
+			const auto stop = std::min(first.end(), second.end());
+			if (begin >= stop) return;
+			const auto refine = [&](auto& a, auto& b) {
+				refinePairedQuality(first.audio(), second.audio(), a, b);
+				refineGainQuality(first.audio(), second.audio(), a, b, first.gain, second.gain);
+			};
+			if (first.start == second.start && first.end() == second.end()) {
+				refine(first.quality, second.quality);
+				return;
+			}
+			const auto intersection = [&](const Track& track) {
+				std::vector<SegmentQuality> parts;
+				parts.reserve((stop - 1) / blockFrames - begin / blockFrames + 1);
+				for (auto pos = begin; pos < stop;) {
+					const auto next = pos + std::min(stop - pos, blockFrames - pos % blockFrames);
+					auto& part = parts.emplace_back(track.segment(pos, next, blockFrames));
+					// å³°å€¼è¯æ®è¦å¯¹åº”è¿™ä¸€æ®µçš„çœŸå®é‡‡æ ·ã€‚å±€éƒ¨çª—å¯èƒ½è¦†ç›–äº¤é›†ä»¥å¤–çš„å“å£°ã€‚
+					if (part.startFrame != pos - track.start || part.frameCount != next - pos) {
+						const auto& audio = track.audio();
+						const auto samples = std::span<const float>(audio.samples).subspan(
+							(pos - track.start) * audio.channels, (next - pos) * audio.channels);
+						const auto clipped = std::ranges::count_if(samples, [](float x) {
+							return x >= 32767.f / 32768.f || x <= -1.f;
+						});
+						part.fullScaleRatio = static_cast<double>(clipped) / samples.size();
+					}
+					part.startFrame = pos - track.start;
+					part.frameCount = next - pos;
+					pos = next;
+				}
+				return parts;
+			};
+			auto a = intersection(first);
+			auto b = intersection(second);
+			refine(a, b);
+			const auto apply = [&](Track& track, const auto& parts) {
+				track.pairStart = begin;
+				track.pairEnd = stop;
+				track.pairScores.reserve(parts.size());
+				for (const auto& part : parts) track.pairScores.push_back(part.score);
+			};
+			apply(first, a);
+			apply(second, b);
+		}
 
 		double frameSample(const AudioBuffer& audio, std::size_t frame, std::size_t channel, bool downmix) {
 			const auto* samples = audio.samples.data() + frame * audio.channels;
+			if (audio.channels == 1) return samples[0];
 			if (!downmix) {
 				return samples[channel];
 			}
@@ -95,15 +173,15 @@ namespace soundquilt {
 		}
 
 		AudioBuffer convertTrack(const AudioBuffer& input, std::uint32_t rate, std::uint16_t channels,
-			std::size_t frames, StitchRange range) {
+			std::size_t frames, StitchRange range, double speed) {
 			AudioBuffer result{rate, channels, std::vector<float>(frames * channels)};
 			const auto downmix = channels != input.channels;
 			const auto last = range.endFrame - range.firstFrame - 1;
 
-			// »»²ÉÑùÂÊÊ±°´Ê±¼äÕÒÇ°ºóÁ½¸öÔ­Ê¼Ö¡£¬ÔÙÓÃÏßĞÔ²åÖµ
+			// æ¢é‡‡æ ·ç‡æ—¶æŒ‰æ—¶é—´æ‰¾å‰åä¸¤ä¸ªåŸå§‹å¸§ï¼Œå†ç”¨çº¿æ€§æ’å€¼
 			for (std::size_t frame = 0; frame < frames; frame++) {
 				const auto position = std::min(static_cast<double>(last),
-					static_cast<double>(frame) * input.sampleRate / rate);
+					static_cast<double>(frame) * input.sampleRate * speed / rate);
 				const auto left = static_cast<std::size_t>(position);
 				const auto right = std::min(left + 1, last);
 				for (std::size_t channel = 0; channel < channels; channel++) {
@@ -121,12 +199,35 @@ namespace soundquilt {
 			return std::midpoint(values[(values.size() - 1) / 2], values[values.size() / 2]);
 		}
 
+		// å¤§æ®µçš„å¹³å‡ç”µå¹³å¯èƒ½æ©ç›–å±€éƒ¨æ‰éŸ³ã€‚ä»…åœ¨ç´¯è®¡ä¸»åˆ†ç›¸åŒæ—¶ï¼Œä¼˜å…ˆä¿ç•™
+		// æå¼±éŸ³æ›´çŸ­çš„è·¯å¾„ã€‚çŸ­çª—æŒ‰å£°é“åˆç®—åŠŸç‡ï¼Œæ²¿ç”¨ -50 dBFS çš„å®‰é™é˜ˆå€¼ã€‚
+		std::size_t quietFrames(const Track& track, std::size_t start, std::size_t end) {
+			const auto& audio = track.audio();
+			const auto window = std::max<std::size_t>(1, audio.sampleRate / 40); // 25 ms
+			std::size_t quiet = 0;
+			for (auto pos = start; pos < end;) {
+				const auto frames = std::min(window, end - pos);
+				const auto count = frames * audio.channels;
+				const auto* data = audio.samples.data() + (pos - track.start) * audio.channels;
+				double power = 0.0;
+				for (std::size_t i = 0; i < count; ++i) {
+					const double sample = data[i];
+					power += sample * sample;
+				}
+				if (power <= 1e-5 * static_cast<double>(count)) {
+					quiet += frames;
+				}
+				pos += frames;
+			}
+			return quiet;
+		}
+
 		std::vector<StitchSection> chooseSections(std::span<const Track> tracks, std::size_t totalFrames,
 			std::size_t blockFrames) {
-			// ¹ìµÀ±àºÅµ½ tracks.size() - 1 ÎªÖ¹£¬¶àÁôÒ»¸ö±àºÅ±íÊ¾Ã»ÓĞÂ¼Òô¸²¸Ç
+			// è½¨é“ç¼–å·åˆ° tracks.size() - 1 ä¸ºæ­¢ï¼Œå¤šç•™ä¸€ä¸ªç¼–å·è¡¨ç¤ºæ²¡æœ‰å½•éŸ³è¦†ç›–
 			const auto gap = tracks.size();
 			const auto unreachable = -std::numeric_limits<double>::infinity();
-			// °´¹Ì¶¨Ê±³¤ÇĞ¿é£¬ÔÙ¼ÓÉÏÃ¿¹ìµÄÆğµãºÍÖÕµã£¬ÕâÑùÃ¿¹ì¶ÔÃ¿Ò»¿éÒªÃ´ÍêÕû¸²¸Ç£¬ÒªÃ´ÍêÈ«²»¸²¸Ç
+			// æŒ‰å›ºå®šæ—¶é•¿åˆ‡å—ï¼Œå†åŠ ä¸Šæ¯è½¨çš„èµ·ç‚¹å’Œç»ˆç‚¹ï¼Œè¿™æ ·æ¯è½¨å¯¹æ¯ä¸€å—è¦ä¹ˆå®Œæ•´è¦†ç›–ï¼Œè¦ä¹ˆå®Œå…¨ä¸è¦†ç›–
 			std::vector<std::size_t> boundaries{0, totalFrames};
 			for (const auto& track : tracks) {
 				boundaries.push_back(track.start);
@@ -139,17 +240,38 @@ namespace soundquilt {
 			boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
 
 			const auto blocks = boundaries.size() - 1;
+			// åªå¯¹å€™é€‰çš„è®¿é—®é¡ºåºæ’åºï¼Œä¿ç•™è¾“å…¥ç¼–å·ç”¨äºé€‰æ®µã€æ¸²æŸ“å’Œå¯¼å‡ºã€‚
+			// ä¸»åˆ†ä¸æå¼±éŸ³æ—¶é•¿å‡ç›¸åŒæ—¶ï¼Œèµ·ç‚¹ã€é•¿åº¦å’Œæ³¢å½¢ç¡®å®šç»Ÿä¸€çš„è£å†³é¡ºåºã€‚
+			std::vector<std::size_t> order(gap);
+			std::iota(order.begin(), order.end(), std::size_t{0});
+			std::ranges::stable_sort(order, [&](std::size_t lhs, std::size_t rhs) {
+				const auto& a = tracks[lhs];
+				const auto& b = tracks[rhs];
+				if (a.start != b.start) return a.start < b.start;
+				if (a.end() != b.end()) return a.end() < b.end();
+				if (a.trimmedStart != b.trimmedStart) return a.trimmedStart < b.trimmedStart;
+				if (a.trimmedEnd != b.trimmedEnd) return a.trimmedEnd < b.trimmedEnd;
+				return std::ranges::lexicographical_compare(a.audio().samples, b.audio().samples);
+			});
+			order.push_back(gap);
 			std::vector<std::vector<std::size_t>> predecessor(blocks, std::vector<std::size_t>(gap + 1, gap));
-			// previous[source] ¼ÇÂ¼ÉÏÒ»¿éÑ¡ÕâÌõ¹ìµÀÊ±µÄ×î¸ßÀÛ¼Æ·Ö£¬¿ªÊ¼Ê±µ±×÷Ç°ÃæÊÇ¿Õ°×
+			// previous[source] è®°å½•ä¸Šä¸€å—é€‰è¿™æ¡è½¨é“æ—¶çš„æœ€é«˜ç´¯è®¡åˆ†ï¼Œå¼€å§‹æ—¶å½“ä½œå‰é¢æ˜¯ç©ºç™½
 			std::vector<double> previous(gap + 1, unreachable);
 			std::vector<double> current(gap + 1);
+			std::vector<std::size_t> previousQuiet(gap + 1), currentQuiet(gap + 1);
 			previous[gap] = 0.0;
+			const auto bestPath = [&] {
+				return *std::ranges::max_element(order, [&](std::size_t lhs, std::size_t rhs) {
+					return previous[lhs] < previous[rhs] ||
+						(previous[lhs] == previous[rhs] && previousQuiet[lhs] > previousQuiet[rhs]);
+				});
+			};
 
-			// Ã¿¶ÎÊÔÒ»±é¿ÉÓÃÂ¼Òô£¬ÀÛ¼ÆÖÊÁ¿µÃ·Ö£¬»»Â¼Òô¾Í¿ÛÒ»´ÎÇĞ»»·Ö
+			// æ¯æ®µè¯•ä¸€éå¯ç”¨å½•éŸ³ï¼Œç´¯è®¡è´¨é‡å¾—åˆ†ï¼Œæ¢å½•éŸ³å°±æ‰£ä¸€æ¬¡åˆ‡æ¢åˆ†
 			for (std::size_t block = 0; block < blocks; block++) {
 				const auto start = boundaries[block];
 				const auto end = boundaries[block + 1];
-				// ±»¹ìµÀ±ß½çÇĞ¶ÌµÄ¿é°´Êµ¼Ê³¤¶È¼Æ·Ö£¬±ÜÃâÒ»Ğ¡½ØºÍÍêÕûÒ»¿éÄÃµ½Í¬Ñù¶àµÄ·Ö
+				// è¢«è½¨é“è¾¹ç•Œåˆ‡çŸ­çš„å—æŒ‰å®é™…é•¿åº¦è®¡åˆ†ï¼Œé¿å…ä¸€å°æˆªå’Œå®Œæ•´ä¸€å—æ‹¿åˆ°åŒæ ·å¤šçš„åˆ†
 				const auto weight = static_cast<double>(end - start) / static_cast<double>(blockFrames);
 				std::ranges::fill(current, unreachable);
 				bool covered = false;
@@ -159,35 +281,40 @@ namespace soundquilt {
 						continue;
 					}
 					covered = true;
-					// ÏÈ°Ñ¿éµÄÖĞµã»»Ëã³É¹ìµÀÄÚµÄÖ¡£¬ÔÙÓÃËüÕÒµ½ÕâÌõ¹ì×Ô¼ºµÄÖÊÁ¿ÆÀ·Ö
-					const auto qualityIndex = (start - track.start + (end - start) / 2) / blockFrames;
-					const auto score = track.quality[qualityIndex].score * weight;
-					for (std::size_t old = 0; old <= gap; old++) {
+					const auto score = track.score(start, end, blockFrames) * weight;
+					const auto quiet = quietFrames(track, start, end);
+					for (const auto old : order) {
+						if (previous[old] == unreachable) continue;
 						const auto penalty = old == source || old == gap ? 0.0 : switchCost;
 						const auto candidate = previous[old] + score - penalty;
-						if (candidate > current[source]) {
+						const auto candidateQuiet = previousQuiet[old] + quiet;
+						if (candidate > current[source] ||
+							(candidate == current[source] && candidateQuiet < currentQuiet[source])) {
 							current[source] = candidate;
+							currentQuiet[source] = candidateQuiet;
 							predecessor[block][source] = old;
 						}
 					}
 				}
 				if (!covered) {
-					const auto best = std::ranges::max_element(previous);
-					current[gap] = *best;
-					predecessor[block][gap] = static_cast<std::size_t>(best - previous.begin());
+					const auto best = bestPath();
+					current[gap] = previous[best];
+					currentQuiet[gap] = previousQuiet[best];
+					predecessor[block][gap] = best;
 				}
 				previous.swap(current);
+				previousQuiet.swap(currentQuiet);
 			}
 
-			// ´ÓÄ©Î²×î¸ß·ÖÍù»ØÕÒ£¬ÄÃµ½ÕûÌõÂ¼ÒôµÄÑ¡¶Î½á¹û
+			// ä»æœ«å°¾æœ€é«˜åˆ†å¾€å›æ‰¾ï¼Œæ‹¿åˆ°æ•´æ¡å½•éŸ³çš„é€‰æ®µç»“æœ
 			std::vector<std::size_t> sources(blocks);
-			auto best = static_cast<std::size_t>(std::ranges::max_element(previous) - previous.begin());
+			auto best = bestPath();
 			for (auto block = blocks; block > 0; block--) {
 				sources[block - 1] = best;
 				best = predecessor[block - 1][best];
 			}
 
-			// Á¬Ğø¼¸¿é¶¼À´×ÔÍ¬Ò»¹ìÊ±ºÏ²¢³ÉÒ»¶Î£¬Á¬ĞøµÄ¿Õ°×Ò²Ò»ÑùºÏ²¢
+			// è¿ç»­å‡ å—éƒ½æ¥è‡ªåŒä¸€è½¨æ—¶åˆå¹¶æˆä¸€æ®µï¼Œè¿ç»­çš„ç©ºç™½ä¹Ÿä¸€æ ·åˆå¹¶
 			std::vector<StitchSection> sections;
 			for (std::size_t block = 0; block < blocks; block++) {
 				const auto source = sources[block] == gap ? std::nullopt : std::optional{sources[block]};
@@ -209,12 +336,21 @@ namespace soundquilt {
 		void render(StitchResult& result, std::span<const Track> tracks) {
 			auto& audio = result.audio;
 			const auto channels = static_cast<std::size_t>(audio.channels);
-			for (const auto& section : result.sections) {
-				// Êä³ö»º³åÇøÒ»¿ªÊ¼È«ÊÇ 0£¬Ã»ÓĞÀ´Ô´µÄÕâ¶ÎÁô×÷¾²Òô
+			for (auto& section : result.sections) {
+				// è¾“å‡ºç¼“å†²åŒºä¸€å¼€å§‹å…¨æ˜¯ 0ï¼Œæ²¡æœ‰æ¥æºçš„è¿™æ®µç•™ä½œé™éŸ³
 				if (!section.source) {
 					continue;
 				}
 				const auto& track = tracks[*section.source];
+				const auto toLocal = [&](std::size_t frame) {
+					if (frame == track.end()) return track.sourceEnd;
+					return std::min(track.sourceEnd, track.sourceBegin +
+						(frame - track.start) * track.speed / audio.sampleRate);
+				};
+				section.sourceStartSeconds = toLocal(section.startFrame);
+				section.sourceEndSeconds = toLocal(section.startFrame + section.frameCount);
+				section.gain = track.gain;
+				section.driftPpm = (track.speed - 1.0) * 1e6;
 				for (std::size_t frame = section.startFrame; frame < section.startFrame + section.frameCount; frame++) {
 					for (std::size_t channel = 0; channel < channels; channel++) {
 						audio.samples[frame * channels + channel] = static_cast<float>(gainedSample(track, frame, channel));
@@ -222,11 +358,12 @@ namespace soundquilt {
 				}
 			}
 
-			// Á½¶Î¶¼¸²¸ÇÇĞ»»µã¸½½üÊ±²Å×öÔ¼¶şÊ®ºÁÃëµÄ½»²æµ­»¯
+			// ä¸¤æ®µéƒ½è¦†ç›–åˆ‡æ¢ç‚¹é™„è¿‘æ—¶æ‰åšçº¦äºŒåæ¯«ç§’çš„äº¤å‰æ·¡åŒ–
 			const auto halfFade = static_cast<std::size_t>(audio.sampleRate / 100);
 			for (std::size_t index = 1; index < result.sections.size(); index++) {
-				const auto& before = result.sections[index - 1];
-				const auto& after = result.sections[index];
+				const double hz = audio.sampleRate;
+				auto& before = result.sections[index - 1];
+				auto& after = result.sections[index];
 				if (!before.source || !after.source) {
 					continue;
 				}
@@ -234,8 +371,13 @@ namespace soundquilt {
 				const auto& right = tracks[*after.source];
 				const auto boundary = after.startFrame;
 				if (left.end() == boundary && right.start == boundary && (left.trimmedEnd || right.trimmedStart)) {
-					// ²Ã¼ôºóµÄÁ½¹ì½ô°¤×Å£¬½Ó·ìÁ½±ß¸÷×ö¼¸ºÁÃëµ­Èëµ­³ö£¬±ÜÃâÍ»È»Ìø±ä
+					// è£å‰ªåçš„ä¸¤è½¨ç´§æŒ¨ç€ï¼Œæ¥ç¼ä¸¤è¾¹å„åšå‡ æ¯«ç§’æ·¡å…¥æ·¡å‡ºï¼Œé¿å…çªç„¶è·³å˜
 					const auto frames = std::min({halfFade / 2, before.frameCount / 2, after.frameCount / 2});
+					if (frames) {
+						before.fadeOutStartSeconds = (boundary - frames) / hz;
+						before.fadeOutEndSeconds = after.fadeInStartSeconds = boundary / hz;
+						after.fadeInEndSeconds = (boundary + frames) / hz;
+					}
 					for (std::size_t i = 0; i < frames; i++) {
 						const auto gain = static_cast<float>(i) / static_cast<float>(frames);
 						for (std::size_t channel = 0; channel < channels; channel++) {
@@ -245,14 +387,16 @@ namespace soundquilt {
 					}
 					continue;
 				}
-				// µ­»¯Ö»ÄÜÓÃÁ½¹ì¶¼ÓĞÑù±¾µÄÖØµş²¿·Ö£¬Á½²àÒ²¸÷×Ô×î¶àÕ¼ÏàÁÚÆ¬¶ÎµÄÒ»°ë
+				// æ·¡åŒ–åªèƒ½ç”¨ä¸¤è½¨éƒ½æœ‰æ ·æœ¬çš„é‡å éƒ¨åˆ†ï¼Œä¸¤ä¾§ä¹Ÿå„è‡ªæœ€å¤šå ç›¸é‚»ç‰‡æ®µçš„ä¸€åŠ
 				const auto start = std::max({left.start, right.start, boundary - std::min(halfFade, before.frameCount / 2)});
 				const auto end = std::min({left.end(), right.end(), boundary + std::min(halfFade, after.frameCount / 2)});
 				if (start >= end || start > boundary || end < boundary) {
 					continue;
 				}
+				before.fadeOutStartSeconds = after.fadeInStartSeconds = start / hz;
+				before.fadeOutEndSeconds = after.fadeInEndSeconds = end / hz;
 				for (auto frame = start; frame < end; frame++) {
-					// mix ÊÇĞÂ¹ìµÄ±ÈÀı£¬Ô½ÍùºóĞÂ¹ìÔ½Ïì£¬¾É¹ìÍ¬Ê±±äÇá
+					// mix æ˜¯æ–°è½¨çš„æ¯”ä¾‹ï¼Œè¶Šå¾€åæ–°è½¨è¶Šå“ï¼Œæ—§è½¨åŒæ—¶å˜è½»
 					const auto mix = static_cast<double>(frame - start + 1) / static_cast<double>(end - start + 1);
 					for (std::size_t channel = 0; channel < channels; channel++) {
 						audio.samples[frame * channels + channel] = static_cast<float>(std::lerp(
@@ -261,12 +405,13 @@ namespace soundquilt {
 				}
 			}
 
-			// Ïì¶ÈÆ¥ÅäÈç¹ûÈÃ·åÖµ³¬³öÂú·ù£¬¾Í¶ÔÕû¸ö½á¹ûÍ³Ò»ËõĞ¡
+			// å“åº¦åŒ¹é…å¦‚æœè®©å³°å€¼è¶…å‡ºæ»¡å¹…ï¼Œå°±å¯¹æ•´ä¸ªç»“æœç»Ÿä¸€ç¼©å°
 			float peak = 1.0f;
 			for (const auto sample : audio.samples) {
 				peak = std::max(peak, std::abs(sample));
 			}
 			if (peak > 1.0f) {
+				for (auto& section : result.sections) section.gain /= peak;
 				for (auto& sample : audio.samples) {
 					sample /= peak;
 				}
@@ -276,8 +421,10 @@ namespace soundquilt {
 
 	std::optional<StitchResult> stitchAligned(
 		std::span<const AudioBuffer> recordings, std::span<const double> startSeconds,
-		std::span<const StitchRange> ranges) {
+		std::span<const StitchRange> ranges, std::span<const double> driftPpm) {
 		if (recordings.empty() || recordings.size() != startSeconds.size() ||
+			(!driftPpm.empty() && (driftPpm.size() != recordings.size() ||
+				!std::ranges::all_of(driftPpm, [](double v) {return std::isfinite(v) && std::abs(v) <= 10000.0;}))) ||
 			(!ranges.empty() && ranges.size() != recordings.size()) ||
 			!std::ranges::all_of(startSeconds, [](double value) { return std::isfinite(value); })) {
 			return std::nullopt;
@@ -290,11 +437,13 @@ namespace soundquilt {
 			}
 		}
 
-		// Êä³ö¸úËæµÚÒ»¹ìµÄ²ÉÑùÂÊ£¬ÊäÈëµÄÉùµÀÊı²»Ò»ÖÂÊ±Í³Ò»×ª³Éµ¥ÉùµÀ
-		const auto rate = recordings.front().sampleRate;
+		// è¯„åˆ†ã€é€‰è½¨å’Œæ¸²æŸ“å…±ç”¨æœ€é«˜è¾“å…¥é‡‡æ ·ç‡ï¼Œé¿å…äº¤æ¢è¾“å…¥åæ”¹å˜æ—¶é—´ç½‘æ ¼ã€‚
+		// å•å£°é“å¤åˆ¶åˆ°å·¦å³ä¸¤è¾¹ï¼Œé¿å…æ‹‰ä½åŒç»„ç«‹ä½“å£°çš„è¾“å‡ºå£°é“æ•°ã€‚å…¶ä»–æ··åˆå¸ƒå±€ä¿ç•™å•å£°é“å›é€€ã€‚
+		const auto speedOf = [&](std::size_t i) {return driftPpm.empty() ? 1.0 : 1.0 + driftPpm[i] * 1e-6;};
+		const auto rate = std::ranges::max_element(recordings, {}, &AudioBuffer::sampleRate)->sampleRate;
 		auto channels = recordings.front().channels;
 		if (!std::ranges::all_of(recordings, [channels](const AudioBuffer& audio) { return audio.channels == channels; })) {
-			channels = 1;
+			channels = std::ranges::all_of(recordings, [](const AudioBuffer& a) {return a.channels <= 2;}) ? 2 : 1;
 		}
 		const auto bytesPerFrame = std::uint32_t{channels} * 2;
 		constexpr auto maxRiffSize = std::numeric_limits<std::uint32_t>::max();
@@ -302,7 +451,7 @@ namespace soundquilt {
 			std::uint64_t{rate} * bytesPerFrame > maxRiffSize) {
 			return std::nullopt;
 		}
-		// Êä³öÖ¡Êı¼ÈÒªÄÜĞ´½ø RIFF µÄ³¤¶È×Ö¶Î£¬Ò²ÒªÄÜ·Å½ø²ÉÑù»º³åÇø
+		// è¾“å‡ºå¸§æ•°æ—¢è¦èƒ½å†™è¿› RIFF çš„é•¿åº¦å­—æ®µï¼Œä¹Ÿè¦èƒ½æ”¾è¿›é‡‡æ ·ç¼“å†²åŒº
 		const auto frameLimit = std::min<std::size_t>((maxRiffSize - 36) / bytesPerFrame,
 			std::vector<float>{}.max_size() / channels);
 		std::vector<double> trimmedStarts;
@@ -313,8 +462,8 @@ namespace soundquilt {
 				if (range.firstFrame >= range.endFrame || range.endFrame > recordings[i].frameCount()) {
 					return std::nullopt;
 				}
-				// ²¨ĞÎÍ¼ÈÔÏÔÊ¾Ô­¹ìµÄÆğµã£¬³ÉÆ·´ÓÊµ¼Ê±£ÁôÏÂÀ´µÄµÚÒ»Ö¡¿ªÊ¼
-				trimmedStarts.push_back(startSeconds[i] + static_cast<double>(range.firstFrame) / recordings[i].sampleRate);
+				// æ³¢å½¢å›¾ä»æ˜¾ç¤ºåŸè½¨çš„èµ·ç‚¹ï¼Œæˆå“ä»å®é™…ä¿ç•™ä¸‹æ¥çš„ç¬¬ä¸€å¸§å¼€å§‹
+				trimmedStarts.push_back(startSeconds[i] + static_cast<double>(range.firstFrame) / recordings[i].sampleRate / speedOf(i));
 			}
 			startSeconds = trimmedStarts;
 		}
@@ -328,10 +477,13 @@ namespace soundquilt {
 			const auto& input = recordings[index];
 			auto& track = tracks[index];
 			const auto range = ranges.empty() ? StitchRange{0, input.frameCount()} : ranges[index];
-			// ÓÃ×îÔçµÄÂ¼Òô×÷ÎªÊä³öµÚ 0 Ö¡£¬°ÑÃ¿¹ìµÄÆğÊ¼ÃëÊı»»Ëã³ÉÏà¶ÔËüµÄÖ¡Êı
+			track.speed = speedOf(index);
+			track.sourceBegin = static_cast<double>(range.firstFrame) / input.sampleRate;
+			track.sourceEnd = static_cast<double>(range.endFrame) / input.sampleRate;
+			// ç”¨æœ€æ—©çš„å½•éŸ³ä½œä¸ºè¾“å‡ºç¬¬ 0 å¸§ï¼ŒæŠŠæ¯è½¨çš„èµ·å§‹ç§’æ•°æ¢ç®—æˆç›¸å¯¹å®ƒçš„å¸§æ•°
 			const auto start = std::round((startSeconds[index] - timelineStart) * rate);
 			const auto length = std::max(1.0,
-				std::round(static_cast<double>(range.endFrame - range.firstFrame) * rate / input.sampleRate));
+				std::round(static_cast<double>(range.endFrame - range.firstFrame) * rate / input.sampleRate / track.speed));
 			if (start > static_cast<double>(frameLimit) || length > static_cast<double>(frameLimit) - start) {
 				return std::nullopt;
 			}
@@ -340,8 +492,8 @@ namespace soundquilt {
 			track.start = static_cast<std::size_t>(start);
 			track.trimmedStart = range.firstFrame != 0;
 			track.trimmedEnd = range.endFrame != input.frameCount();
-			if (input.sampleRate != rate || input.channels != channels || track.trimmedStart || track.trimmedEnd) {
-				track.converted = convertTrack(input, rate, channels, static_cast<std::size_t>(length), range);
+			if (input.sampleRate != rate || input.channels != channels || track.speed != 1.0 || track.trimmedStart || track.trimmedEnd) {
+				track.converted = convertTrack(input, rate, channels, static_cast<std::size_t>(length), range, track.speed);
 			}
 			totalFrames = std::max(totalFrames, track.end());
 			auto quality = analyzeAudioQuality(track.audio(), selectionSeconds);
@@ -356,14 +508,15 @@ namespace soundquilt {
 					cleanLevels.push_back(part.rmsDbfs);
 				}
 			}
-			if (!cleanLevels.empty()) {
-				// È¥µô¹ı¾²¡¢Ï÷²¨ºÍÔëÉùÆ¬¶ÎºóÈ¡ÖĞÎ»Êı£¬±ÜÃâ¸ö±ğÌØ±ğÏì»òÌØ±ğÇáµÄÆ¬¶ÎÀ­Æ«½á¹û
+			// å¾ˆçŸ­çš„è£åˆ‡å°¾éŸ³æ— æ³•ä»£è¡¨æ•´æ®µå“åº¦ï¼Œé¿å…ç”¨ä¸€ä¸ªæ®‹ä½™å°çª—æ‹‰é«˜éŸ³é‡ã€‚
+			if (!cleanLevels.empty() && (ranges.empty() || track.audio().frameCount() >= blockFrames)) {
+				// å»æ‰è¿‡é™ã€å‰Šæ³¢å’Œå™ªå£°ç‰‡æ®µåå–ä¸­ä½æ•°ï¼Œé¿å…ä¸ªåˆ«ç‰¹åˆ«å“æˆ–ç‰¹åˆ«è½»çš„ç‰‡æ®µæ‹‰åç»“æœ
 				track.typicalDbfs = median(cleanLevels);
 				typicalLevels.push_back(*track.typicalDbfs);
 			}
 		}
 
-		// ÓÃ¸É¾»Æ¬¶ÎµÄµäĞÍµçÆ½×öÆ¥Åä£¬Ã¿·İÂ¼Òô×î¶àÔö¼õÁù·Ö±´
+		// ç”¨å¹²å‡€ç‰‡æ®µçš„å…¸å‹ç”µå¹³åšåŒ¹é…ï¼Œæ¯ä»½å½•éŸ³æœ€å¤šå¢å‡å…­åˆ†è´
 		if (!typicalLevels.empty()) {
 			const auto target = median(typicalLevels);
 			for (auto& track : tracks) {
@@ -373,6 +526,7 @@ namespace soundquilt {
 			}
 		}
 
+		if (tracks.size() == 2) refineOverlap(tracks[0], tracks[1], blockFrames);
 		StitchResult result{{rate, channels, std::vector<float>(totalFrames * channels)}, timelineStart,
 			chooseSections(tracks, totalFrames, blockFrames)};
 		render(result, tracks);

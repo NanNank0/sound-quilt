@@ -1,4 +1,4 @@
-﻿#include "waveform_widget.hpp"
+#include "waveform_widget.hpp"
 
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -67,7 +67,8 @@ namespace soundquilt::desktop {
 		for (std::size_t index = 0; index < tracks_->size(); index++) {
 			const auto start = (*starts_)[index].value_or(0.0);
 			earliest = std::min(earliest, start);
-			latest = std::max(latest, start + (*tracks_)[index].duration);
+			const auto& track = (*tracks_)[index];
+			latest = std::max(latest, start + track.duration / (1.0 + track.driftPpm * 1e-6));
 		}
 		const auto span = std::max(latest - earliest, 0.01);
 		const auto plotWidth = std::max(1, width() - labelWidth - 18);
@@ -104,7 +105,7 @@ namespace soundquilt::desktop {
 			const auto& track = (*tracks_)[index];
 			const auto start = (*starts_)[index];
 			// 未定位的轨道先画在 0 秒处，真正的起始位置仍然留空
-			row(static_cast<int>(index), QFileInfo(track.file).fileName(), start.value_or(0.0), track.duration,
+			row(static_cast<int>(index), track.displayName, start.value_or(0.0), track.duration / (1.0 + track.driftPpm * 1e-6),
 				track.peaks, trackColors[index % trackColors.size()], start.has_value());
 		}
 		if (result_ && resultPeaks_) {

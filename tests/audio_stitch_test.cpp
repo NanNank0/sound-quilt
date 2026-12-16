@@ -96,9 +96,26 @@ int main() {
 	}
 	const std::array mixed{stereo, constant(3000, 0.125f, 12000)};
 	const auto common = soundquilt::stitchAligned(mixed, std::array{0.0, 0.25});
-	check(common && common->audio.sampleRate == sampleRate && common->audio.channels == 1 &&
-		common->audio.frameCount() == 4000 && std::abs(common->audio.samples[0] - 0.125f) < 0.00001f &&
-		std::abs(common->audio.samples[3999] - 0.125f) < 0.00001f, "resampling and channel conversion");
+	// The shared time grid now uses the highest rate, independently of which file comes first.
+	check(common && common->audio.sampleRate == 12000 && common->audio.channels == 2 &&
+		common->audio.frameCount() == 6000 && common->audio.samples[0] > 0.0f &&
+		std::abs(common->audio.samples[0] + 2 * common->audio.samples[1]) < 0.00001f &&
+		common->audio.samples[11998] > 0.0f && common->audio.samples[11998] == common->audio.samples[11999],
+		"preserve stereo and upmix mono without discarding stereo information");
+	const auto reversed = soundquilt::stitchAligned(std::array{mixed[1], mixed[0]}, std::array{0.25, 0.0});
+	check(common && reversed && reversed->audio.sampleRate == common->audio.sampleRate &&
+		reversed->audio.channels == common->audio.channels && reversed->audio.samples == common->audio.samples,
+		"exchanging mixed-format inputs and corresponding starts preserves output");
+	const auto orderedMixed = soundquilt::planOrderedStitch(mixed);
+	check(orderedMixed && orderedMixed->matchedBoundaries == 0 && orderedMixed->startSeconds[1] == 0.25,
+		"ordered mode keeps the original order and time boundary");
+	if (orderedMixed) {
+		const auto joined = soundquilt::stitchAligned(mixed, orderedMixed->startSeconds, orderedMixed->ranges);
+		check(joined && joined->audio.sampleRate == 12000 && joined->audio.frameCount() == 6000 &&
+			joined->sections.size() == 2 && joined->sections[0].source == 0 &&
+			joined->sections[1].source == 1 && joined->sections[1].startFrame == 3000,
+			"ordered mixed-rate join preserves the requested sequence");
+	}
 	check(!soundquilt::stitchAligned(choices, std::array{0.0, 1e10}), "RIFF output limit");
 	check(!soundquilt::stitchAligned(choices, std::array{0.0}), "missing starts");
 	check(!soundquilt::stitchAligned(choices, std::array{0.0, 1.0},

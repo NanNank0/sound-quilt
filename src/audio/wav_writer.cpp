@@ -18,7 +18,7 @@ namespace soundquilt {
 
 	bool writeWavePcm16(const std::filesystem::path& path, const AudioBuffer& audio) {
 		constexpr auto maxSize = std::numeric_limits<std::uint32_t>::max();
-		// Ò»Ö¡°üº¬ËùÓĞÉùµÀ¸÷Ò»¸ö²ÉÑù£¬Ã¿¸ö PCM16 ²ÉÑùÕ¼ 2 ×Ö½Ú
+		// ä¸€å¸§åŒ…å«æ‰€æœ‰å£°é“å„ä¸€ä¸ªé‡‡æ ·ï¼Œæ¯ä¸ª PCM16 é‡‡æ ·å  2 å­—èŠ‚
 		const auto blockAlign = std::uint32_t{audio.channels} * 2;
 		const auto byteRate = std::uint64_t{audio.sampleRate} * blockAlign;
 		if (audio.channels == 0 || audio.sampleRate == 0 || audio.samples.size() % audio.channels != 0 ||
@@ -28,7 +28,7 @@ namespace soundquilt {
 			return false;
 		}
 
-		// ÓÃ¶ÀÕ¼´´½¨´ò¿ªÄ¿±ê£¬ÒÑÓĞÎÄ¼ş±£³ÖÔ­Ñù
+		// ç”¨ç‹¬å åˆ›å»ºæ‰“å¼€ç›®æ ‡ï¼Œå·²æœ‰æ–‡ä»¶ä¿æŒåŸæ ·
 #ifdef _WIN32
 		auto* file = _wfopen(path.c_str(), L"wbx");
 #else
@@ -38,13 +38,13 @@ namespace soundquilt {
 			return false;
 		}
 
-		// ÏÈĞ´¹Ì¶¨³¤¶ÈµÄ PCM ¸ñÊ½Í·£¬ÔÙË³ĞòĞ´½»´íÑù±¾
+		// å…ˆå†™å›ºå®šé•¿åº¦çš„ PCM æ ¼å¼å¤´ï¼Œå†é¡ºåºå†™äº¤é”™æ ·æœ¬
 		const auto dataSize = static_cast<std::uint32_t>(audio.samples.size() * 2);
 		std::array<unsigned char, 44> header{};
 		std::copy_n("RIFF", 4, header.data());
 		std::copy_n("WAVEfmt ", 8, header.data() + 8);
 		std::copy_n("data", 4, header.data() + 36);
-		// RIFF µÄ³¤¶È´ÓÎÄ¼şµÚ 8 ×Ö½ÚÒÔºó¿ªÊ¼Ëã£¬ËùÒÔÊÇÊ£ÏÂµÄ 36 ×Ö½ÚÍ·¼Ó²ÉÑùÊı¾İ
+		// RIFF çš„é•¿åº¦ä»æ–‡ä»¶ç¬¬ 8 å­—èŠ‚ä»¥åå¼€å§‹ç®—ï¼Œæ‰€ä»¥æ˜¯å‰©ä¸‹çš„ 36 å­—èŠ‚å¤´åŠ é‡‡æ ·æ•°æ®
 		putLittleEndian(header.data() + 4, 36 + dataSize, 4);
 		putLittleEndian(header.data() + 16, 16, 4);
 		putLittleEndian(header.data() + 20, 1, 2);
@@ -56,12 +56,12 @@ namespace soundquilt {
 		putLittleEndian(header.data() + 40, dataSize, 4);
 
 		bool okay = std::fwrite(header.data(), 1, header.size(), file) == header.size();
-		// ÓÃÒ»¿é¹Ì¶¨´óĞ¡µÄ»º³åÇø·ÖÅú×ª»»ºÍĞ´Èë
+		// ç”¨ä¸€å—å›ºå®šå¤§å°çš„ç¼“å†²åŒºåˆ†æ‰¹è½¬æ¢å’Œå†™å…¥
 		std::array<unsigned char, 8192> samples{};
 		for (std::size_t start = 0; okay && start < audio.samples.size();) {
 			const auto count = std::min(samples.size() / 2, audio.samples.size() - start);
 			for (std::size_t index = 0; index < count; index++) {
-				// °Ñ¸¡µãÕñ·ù»»³É PCM16 ÕûÊı£¬¸º¶ËÄÜµ½ -32768£¬Õı¶Ë×î¶àµ½ 32767
+				// æŠŠæµ®ç‚¹æŒ¯å¹…æ¢æˆ PCM16 æ•´æ•°ï¼Œè´Ÿç«¯èƒ½åˆ° -32768ï¼Œæ­£ç«¯æœ€å¤šåˆ° 32767
 				const auto scaled = std::lround(std::clamp(audio.samples[start + index], -1.0f, 1.0f) * 32768.0f);
 				const auto sample = static_cast<std::uint16_t>(std::clamp(scaled, -32768L, 32767L));
 				putLittleEndian(samples.data() + index * 2, sample, 2);
@@ -69,7 +69,7 @@ namespace soundquilt {
 			okay = std::fwrite(samples.data(), 2, count, file) == count;
 			start += count;
 		}
-		// ¹Ø±ÕÎÄ¼ş»¹»á³¢ÊÔĞ´³öÊ£ÓàµÄ»º³åÄÚÈİ£¬ÕâÀïÊ§°ÜÒ²ÒªÇåµôÃ»Ğ´ÍêµÄÎÄ¼ş
+		// å…³é—­æ–‡ä»¶è¿˜ä¼šå°è¯•å†™å‡ºå‰©ä½™çš„ç¼“å†²å†…å®¹ï¼Œè¿™é‡Œå¤±è´¥ä¹Ÿè¦æ¸…æ‰æ²¡å†™å®Œçš„æ–‡ä»¶
 		if (std::fclose(file) != 0) {
 			okay = false;
 		}

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "desktop_audio.hpp"
 

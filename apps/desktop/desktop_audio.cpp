@@ -1,4 +1,4 @@
-﻿#include "desktop_audio.hpp"
+#include "desktop_audio.hpp"
 
 #include "soundquilt/audio/audio_quality.hpp"
 #include "soundquilt/audio/wav_reader.hpp"

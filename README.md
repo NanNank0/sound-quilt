@@ -4,6 +4,10 @@ Stitch scattered phone recordings into one complete take.
 
 把几份现场录音对齐，分段挑选更清楚的录音，拼成一份 WAV。遇到没有录音覆盖的区间，成品会留出相应长度的静音。Qt 桌面版和命令行版共用一套 C++ 音频处理代码
 
+## 决赛版
+
+同录多轨在最高输入采样率下统一评分和渲染。时间表按输出帧换算为秒。选轨同分时比较极弱音总时长和轨道内容。过载评估检查满幅、连续平顶和高幅度处的样本聚集。
+
 ## 快速上手
 
 ### 桌面版
@@ -18,7 +22,7 @@ Stitch scattered phone recordings into one complete take.
 
 ### 命令行
 
-命令行版支持查看 WAV 信息、对齐两份录音（`align`）、分析分段质量（`analyze`）和自动拼接（`stitch`），输入为 16 位 PCM WAV。用 Visual Studio 2022 开发者终端在仓库根目录运行下面这组命令，就能构建并试读仓库自带的测试音频
+命令行版支持查看 WAV 信息、对齐两份录音（`align`）、分析分段质量（`analyze`）、多轨拼接（`stitch`）和按顺序接续（`join`）。输入为 16 位 PCM WAV。用 Visual Studio 2022 开发者终端在仓库根目录运行下面这组命令，就能构建并试读仓库自带的测试音频。
 
 ```powershell
 cmake -S . -B out/cli -G "Visual Studio 17 2022" -A x64
@@ -26,6 +30,15 @@ cmake --build out/cli --config Release
 .\out\cli\apps\cli\Release\soundquilt.exe .\tests\fixtures\pcm16.wav
 ctest --test-dir out/cli -C Release --output-on-failure
 ```
+
+从命令提示符运行下列命令。输出 WAV 和 TSV 请选择未使用的路径，输入编号从 1 开始。
+
+```bat
+soundquilt.exe join --timeline-full joined.wav first.wav second.wav > joined.tsv
+soundquilt.exe stitch --timeline-full mixed.wav near.wav far.wav > mixed.tsv
+```
+
+多台设备录到同一段话时用 `stitch`。只有已知文件起点一致时，才可用 `--max-offset 0` 固定搜索范围。按录音顺序拼成一句话时用 `join`，文件按命令行参数的先后排列。两种命令都可加 `--timeline-full` 查看主来源、原文件位置、增益和接缝过渡信息。省略该参数时只输出成品起止秒数及主来源序号。
 
 ## 项目结构
 

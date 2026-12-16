@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "soundquilt/audio/audio_buffer.hpp"
 
@@ -20,6 +20,8 @@ namespace soundquilt::desktop {
 		std::vector<Peak> peaks;
 		double meanScore;
 		std::size_t flaggedSegments;
+		QString displayName;
+		double driftPpm = 0.0;
 	};
 
 	std::filesystem::path nativePath(const QString& file);
