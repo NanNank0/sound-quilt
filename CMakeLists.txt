@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SoundQuilt VERSION 0.2.0 LANGUAGES CXX)
+project(SoundQuilt VERSION 0.2.1 LANGUAGES CXX)
 if(MSVC)
     add_compile_options(/utf-8)
 endif()

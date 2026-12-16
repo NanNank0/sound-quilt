@@ -5,7 +5,9 @@
 #include "soundquilt/version.hpp"
 
 #include <QAbstractItemView>
+#include <QAudioDevice>
 #include <QAudioOutput>
+#include <QComboBox>
 #include <QCloseEvent>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -15,6 +17,7 @@
 #include <QHash>
 #include <QLabel>
 #include <QMediaPlayer>
+#include <QMediaDevices>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -150,6 +153,13 @@ namespace soundquilt::desktop {
 		seek_->setRange(0, 0);
 		seek_->setToolTip(QStringLiteral("播放位置"));
 		transport->addWidget(seek_, 1);
+		auto* devices = new QComboBox(content);
+		devices->setObjectName(QStringLiteral("audioDevice"));
+		devices->setAccessibleName(QStringLiteral("试听输出设备"));
+		devices->setMaximumWidth(230);
+		devices->setMinimumContentsLength(10);
+		devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		transport->addWidget(devices);
 		transport->addWidget(new QLabel(QStringLiteral("缩放"), content));
 		auto* zoom = new QSlider(Qt::Horizontal, content);
 		zoom->setRange(1, 8);
@@ -188,6 +198,31 @@ namespace soundquilt::desktop {
 		player_ = new QMediaPlayer(this);
 		output_ = new QAudioOutput(this);
 		player_->setAudioOutput(output_);
+		auto* mediaDevices = new QMediaDevices(this);
+		const auto applyDevice = [this, devices] {
+			const auto device = devices->currentIndex() > 0
+				? devices->currentData().value<QAudioDevice>() : QMediaDevices::defaultAudioOutput();
+			output_->setDevice(device);
+			devices->setToolTip(QStringLiteral("试听输出设备：%1").arg(device.description()));
+		};
+		const auto refreshDevices = [devices, applyDevice] {
+			const auto selected = devices->currentData().value<QAudioDevice>().id();
+			const QSignalBlocker blocker(devices);
+			devices->clear();
+			const auto current = QMediaDevices::defaultAudioOutput();
+			devices->addItem(current.isNull() ? QStringLiteral("无可用输出设备")
+				: QStringLiteral("默认：%1").arg(current.description()));
+			for (const auto& device : QMediaDevices::audioOutputs()) {
+				devices->addItem(device.description(), QVariant::fromValue(device));
+				if (device.id() == selected) {
+					devices->setCurrentIndex(devices->count() - 1);
+				}
+			}
+			applyDevice();
+		};
+		connect(mediaDevices, &QMediaDevices::audioOutputsChanged, this, refreshDevices);
+		connect(devices, &QComboBox::currentIndexChanged, this, applyDevice);
+		refreshDevices();
 		connect(player_, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
 			seek_->setMaximum(static_cast<int>(std::clamp<qint64>(duration, 0, std::numeric_limits<int>::max())));
 			refreshActions();
@@ -608,10 +643,12 @@ namespace soundquilt::desktop {
 		}
 		playerOrigin_ = timelineStart;
 		playerRate_ = 1.0 + driftPpm * 1e-6;
+		status_->setText(output_->device().isNull()
+			? QStringLiteral("没有可用的音频输出，请连接耳机或扬声器并选择试听设备")
+			: QStringLiteral("试听 %1 → %2").arg(QFileInfo(path).fileName(), output_->device().description()));
 		player_->setSource(QUrl::fromLocalFile(path));
 		player_->setPosition(0);
 		player_->play();
-		status_->setText(QStringLiteral("试听 %1").arg(QFileInfo(path).fileName()));
 	}
 
 	void MainWindow::playSelected() {
